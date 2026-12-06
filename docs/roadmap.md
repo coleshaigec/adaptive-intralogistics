@@ -1,0 +1,19 @@
+# Implementation roadmap
+
+Each work package requires separate researcher authorization. This roadmap records status and
+dependencies for planning.
+
+| Package | Scope | Status |
+| --- | --- | --- |
+| P0.1 | Repository and reproducible development environment | Accepted and committed |
+| P0.2 | Engineering standards and repository-local agent skills | Submitted for review |
+| P1.1 | High-performance discrete-event simulation kernel and event calendar | Planned |
+| P1.2 | Bounded-memory artifact persistence and provenance | Planned |
+| P1.3 | Reproducible random streams and identifier-addressable sampling | Planned |
+| P2.1 | DTMC, CTMC, marked MMPP, and Erlang primitives | Planned |
+| P2.2 | Continuous-time trajectories and analytical moving-disk collision utilities | Planned |
+| P1.4 | Integrated infrastructure verification, profiling, and performance benchmarking after the relevant components are complete | Planned |
+
+Facility and production models, planning architectures, information and communication protocols,
+safety and execution mechanisms, adaptive coordination, and comparative experiments require
+researcher-approved specifications before implementation.
