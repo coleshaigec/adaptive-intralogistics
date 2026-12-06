@@ -1,0 +1,6 @@
+# Project records
+
+Record architecture decisions here as short Markdown notes covering the context, decision, and
+consequences. Keep verification records here with the platform, commands, results, and known gaps.
+
+- [P0.1 development environment and verification](p0.1.md)

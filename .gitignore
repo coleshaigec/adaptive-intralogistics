@@ -8,6 +8,7 @@ __pycache__/
 .mypy_cache/
 .pyright/
 .pytype/
+.cache/
 
 # Virtual environments
 .venv/
@@ -52,8 +53,12 @@ Thumbs.db
 # Jupyter
 .ipynb_checkpoints/
 
-# Simulation outputs and generated data
-outputs/
+# Local test state
+.hypothesis/
+
+# Experiment outputs and generated data
+/outputs/*
+!/outputs/.gitkeep
 results/
 artifacts/
 logs/

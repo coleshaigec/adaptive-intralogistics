@@ -1,0 +1,13 @@
+services:
+  dev:
+    build: .
+    user: "${DEV_UID:-1000}:${DEV_GID:-1000}"
+    environment:
+      HOME: /tmp
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTEST_ADDOPTS: "-o cache_dir=/tmp/pytest-cache"
+      RUFF_CACHE_DIR: /tmp/ruff-cache
+    volumes:
+      - ./src/autonomy_at_scale:/workspace/src/autonomy_at_scale
+      - ./tests:/workspace/tests
+      - ./outputs:/workspace/outputs
