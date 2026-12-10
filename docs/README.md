@@ -6,4 +6,5 @@ consequences. Keep verification records here with the platform, commands, result
 - [P0.1 development environment and verification](p0.1.md)
 - [P1.1 future-event calendar and benchmark reproduction](p1.1.md)
 - [P1.2 physical trajectory mathematics and verification](p1.2.md)
+- [P1.3 stochastic primitives and independent review report](p1.3.md)
 - [Implementation roadmap](roadmap.md)
