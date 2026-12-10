@@ -12,8 +12,9 @@ dependencies for planning.
 | P1.3 | Reproducible random streams, Erlang, CTMC, Poisson, and unmarked MMPP primitives | Accepted and committed |
 | P1.4a | Preliminary metric facility, embedded transportation graphs, static validation, and OD diagnostics | Engineering accepted subject to P1.4b corrections |
 | P1.4b | Finalized facility geometry, abstract holding buffers, and static access verification | Accepted and committed |
-| P2.1 | DTMC primitives and arrival-mark composition | Planned |
-| P1.5 | Incremental Parquet persistence and visualization data contract | Submitted for review |
+| P1.5 | Incremental Parquet persistence and visualization data contract | Accepted and committed |
+| P2.1a | Authoritative DES clock, scripted events and physical entity state | Submitted for review |
+| Unassigned | DTMC primitives and arrival-mark composition | Planned |
 | P1.4 | Integrated infrastructure verification, profiling, and performance benchmarking after the relevant components are complete | Planned |
 
 Facility and production models, planning architectures, information and communication protocols,
