@@ -9,4 +9,5 @@ consequences. Keep verification records here with the platform, commands, result
 - [P1.3 stochastic primitives and independent review report](p1.3.md)
 - [P1.4a preliminary facility and technical review](p1.4a.md)
 - [P1.4b facility finalization and technical review](p1.4b.md)
+- [P1.5 persistence contract and technical review](p1.5.md)
 - [Implementation roadmap](roadmap.md)
