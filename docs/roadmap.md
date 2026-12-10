@@ -7,11 +7,11 @@ dependencies for planning.
 | --- | --- | --- |
 | P0.1 | Repository and reproducible development environment | Accepted and committed |
 | P0.2 | Engineering standards and repository-local agent skills | Submitted for review |
-| P1.1 | Future-event calendar and focused verification and benchmarks | Submitted for review |
-| P1.2 | Bounded-memory artifact persistence and provenance | Planned |
+| P1.1 | Future-event calendar and focused verification and benchmarks | Accepted and committed |
+| P1.2 | Physical trajectory mathematics and analytical moving-disk contact | Submitted for review |
 | P1.3 | Reproducible random streams and identifier-addressable sampling | Planned |
 | P2.1 | DTMC, CTMC, marked MMPP, and Erlang primitives | Planned |
-| P2.2 | Continuous-time trajectories and analytical moving-disk collision utilities | Planned |
+| Unassigned | Bounded-memory artifact persistence and provenance | Planned |
 | P1.4 | Integrated infrastructure verification, profiling, and performance benchmarking after the relevant components are complete | Planned |
 
 Facility and production models, planning architectures, information and communication protocols,
