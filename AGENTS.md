@@ -38,6 +38,12 @@ limited to the specified changes and operations and grants no standing permissio
   delays, and communication latency. Preserve mathematical and logical semantics when optimizing.
 - Support experimental claims with reproducible evidence.
 
+## Engineering register
+
+Consult [the engineering register](docs/engineering-register.md) before making
+architectural changes. Update relevant entries when obligations are verified or new ones
+are discovered. The register does not authorize work outside the approved package.
+
 ## Repository skills
 
 - [Verification](.agents/skills/verification/SKILL.md) applies when defining acceptance checks,

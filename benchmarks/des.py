@@ -88,6 +88,7 @@ def _verify(engine: DESEngine, expected: list[dict[str, object]]) -> dict[str, o
     for index in range(ENTITIES):
         kind, entity = divmod(index, PER_KIND)
         segment = engine.inspect_entity(kind, entity).current_trajectory
+        assert segment is not None
         assert segment.t0 <= engine.current_time <= segment.t_end
         actual.append(
             {
@@ -115,7 +116,9 @@ def _verify(engine: DESEngine, expected: list[dict[str, object]]) -> dict[str, o
         for name, value in vars(engine).items()
         if not isinstance(value, (float, int, type(None)))
     )
-    assert collections == ["_calendar", "_entities"]
+    assert collections == ["_buffers", "_calendar", "_entities", "_initial_pedestrians", "_routes"]
+    assert not engine._buffers and not engine._routes
+    assert engine._initial_pedestrians == set(range(PER_KIND))
     assert len(engine._entities) == ENTITIES and engine._calendar._heap == []
     digest = hashlib.sha256(json.dumps(actual, sort_keys=True).encode()).hexdigest()
     return {

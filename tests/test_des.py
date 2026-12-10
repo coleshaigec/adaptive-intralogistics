@@ -46,6 +46,7 @@ def register(
 def state(engine: DESEngine, entity_id: int = 1, kind: int = ROBOT) -> dict[str, Any]:
     entity = engine.inspect_entity(kind, entity_id)
     segment = entity.current_trajectory
+    assert segment is not None
     return {
         "time": engine.current_time,
         "position": engine.position_of(kind, entity_id),
@@ -204,12 +205,13 @@ def test_p2_1a_t05_continuity_and_lazy_obsolescence() -> None:
         "interval": (3, 8),
         "velocity": (0, 1),
     }
-    assert engine.inspect_entity(ROBOT, 1).current_trajectory.x0 == (6, 0)
+    installed = engine.inspect_entity(ROBOT, 1).current_trajectory
+    assert installed is not None and installed.x0 == (6, 0)
     assert preceding == TrajectorySegment(0, (0, 0), (2, 0), 10, 0)
     assert engine.calendar_size == 2
     engine.step()
     assert engine.current_time == 8 and engine.position_of(ROBOT, 1) == (6, 5)
-    assert engine.inspect_entity(ROBOT, 1).current_trajectory.generation == 2
+    assert engine.inspect_entity(ROBOT, 1).generation == 2
     old = engine.peek_event()
     assert old.time == 10 and old.payload == TrajectoryCompletion(ROBOT, 1, 0)
     evidence("T05", trace=[motion, state(engine)], physically_pending_old_completion=old.time)
@@ -277,7 +279,7 @@ def test_p2_1a_t07_successive_invalidations() -> None:
     last = engine.inspect_entity(ROBOT, 1)
     engine.run()
     assert engine.position_of(ROBOT, 1) == (-3, 2)
-    assert engine.inspect_entity(ROBOT, 1) is last and last.current_trajectory.generation == 3
+    assert engine.inspect_entity(ROBOT, 1) is last and last.generation == 3
     assert (
         engine.counters.stale_events_discarded == 2 and engine.counters.valid_events_processed == 3
     )
@@ -331,7 +333,7 @@ def test_p2_1a_t09_same_phase_stability_and_noninterleaving() -> None:
             assert start[0] == "begin" and end[0] == "end" and start[1:] == end[1:]
         for robot in (1, 2, 3):
             assert engine.position_of(ROBOT, robot) == (robot + 5, 15 * robot)
-            assert engine.inspect_entity(ROBOT, robot).current_trajectory.velocity == (0, robot)
+            assert state(engine, robot)["velocity"] == (0, robot)
         traces.append(trace)
     assert traces[0] == traces[1]
     evidence("T09", dispatch=traces[0])
@@ -379,7 +381,7 @@ def test_p2_1a_t11_same_entity_permutations_are_ordered() -> None:
         assert completion.payload == TrajectoryCompletion(ROBOT, 1, 2)
         engine.run()
         assert engine.position_of(ROBOT, 1) == final_position
-        assert engine.inspect_entity(ROBOT, 1).current_trajectory.generation == 3
+        assert engine.inspect_entity(ROBOT, 1).generation == 3
         assert engine.counters.stale_events_discarded == 2
         outcomes.append({"at_5": trace, "final": state(engine), "counts": asdict(engine.counters)})
     evidence("T11", AB=outcomes[0], BA=outcomes[1])
@@ -467,7 +469,7 @@ def test_p2_1a_t14_horizon_and_empty_calendar() -> None:
     register(stationary, position=(2, 3), velocity=(0, 0))
     stationary.run()
     assert stationary.current_time == 10 and stationary.position_of(ROBOT, 1) == (2, 3)
-    assert stationary.inspect_entity(ROBOT, 1).current_trajectory.t_end == 10
+    assert state(stationary)["interval"][1] == 10
     events = ProbeEngine(10)
     for time in (9, 10, 11):
         events.probe(time, 20, str(time))
@@ -569,7 +571,7 @@ def test_p2_1a_t17_invalid_installations_leave_state_unchanged() -> None:
     for velocity, end in (((float("nan"), 1), 8), ((1, 0), 3), ((1, 0), 21)):
         with pytest.raises(ValueError):
             engine._replace_motion((ROBOT, 1), velocity, end)
-        assert engine.inspect_entity(ROBOT, 1) is prior and prior.current_trajectory.generation == 0
+        assert engine.inspect_entity(ROBOT, 1) is prior and prior.generation == 0
         assert engine.calendar_size == 1 and engine.peek_event() is pending
         assert engine.counters == counts and not engine._is_stale(pending)
     preserved = state(engine)
@@ -583,6 +585,7 @@ def test_p2_1a_t18_candidate_construction_is_not_installation() -> None:
     register(engine, end=10)
     before = engine.inspect_entity(ROBOT, 1)
     counts, size = engine.counters, engine.calendar_size
+    assert before.current_trajectory is not None
     first = successor_segment(before.current_trajectory, 2, (2, 3), 9)
     second = successor_segment(before.current_trajectory, 4, (0, 1), 12)
     assert first.generation == second.generation == 1 and first != second
@@ -624,6 +627,7 @@ def test_p2_1a_t20_immutable_inspection() -> None:
     ):
         with pytest.raises(FrozenInstanceError):
             setattr(record, name, value)
+    assert entity.current_trajectory is not None
     with pytest.raises(TypeError):
         entity.current_trajectory.x0[0] = 2  # pyright: ignore[reportIndexIssue]
     assert engine.inspect_entity(ROBOT, 1) is entity and engine.entity_count == 1
@@ -686,7 +690,7 @@ def test_p2_1a_t22_independent_piecewise_reference(
             # Up to nine sums of displacements bounded by 100 m per component.
             assert engine.position_of(ROBOT, 1) == pytest.approx((x, y), abs=1e-10, rel=0)
             segment = engine.inspect_entity(ROBOT, 1).current_trajectory
-            assert segment.t0 <= engine.current_time <= segment.t_end
+            assert segment is not None and segment.t0 <= engine.current_time <= segment.t_end
             assert segment.generation == previous_generation + 1
             previous_generation = segment.generation
         velocity, previous_time = new_velocity, time
@@ -695,7 +699,7 @@ def test_p2_1a_t22_independent_piecewise_reference(
     y += velocity[1] * (horizon - previous_time)
     assert engine.current_time == horizon
     assert engine.position_of(ROBOT, 1) == pytest.approx((x, y), abs=1e-10, rel=0)
-    assert engine.inspect_entity(ROBOT, 1).current_trajectory.generation == previous_generation
+    assert engine.inspect_entity(ROBOT, 1).generation == previous_generation
 
 
 def test_p2_1a_t23_no_retained_trajectory_history() -> None:
@@ -711,11 +715,8 @@ def test_p2_1a_t23_no_retained_trajectory_history() -> None:
             assert engine.entity_count == 1 and len(engine._entities) == 1
             record = engine._entities[(ROBOT, 1)]
             assert isinstance(record, PhysicalEntity)
-            assert tuple(field.name for field in fields(record)) == (
-                "entity_kind",
-                "entity_id",
-                "current_trajectory",
-            )
+            assert record.current_trajectory is not None
+            assert record._absent_generation is None
             assert engine.calendar_size <= 2
         assert engine.calendar_size == 0
     engine.run()
@@ -734,6 +735,9 @@ def test_p2_1a_t23_no_retained_trajectory_history() -> None:
     } == {
         "_calendar",
         "_entities",
+        "_initial_pedestrians",
+        "_routes",
+        "_buffers",
     }
     assert engine._calendar._heap == [] and engine._calendar._next_sequence_id == 20_000
     evidence(

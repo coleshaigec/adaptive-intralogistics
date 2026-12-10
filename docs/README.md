@@ -11,4 +11,7 @@ consequences. Keep verification records here with the platform, commands, result
 - [P1.4b facility finalization and technical review](p1.4b.md)
 - [P1.5 persistence contract and technical review](p1.5.md)
 - [P2.1a authoritative DES core and technical review](p2.1a.md)
+- [Engineering register](engineering-register.md)
+- [P2.1b milestone progress](p2.1b-progress.md)
+- [P2.1b physical execution technical review](p2.1b.md)
 - [Implementation roadmap](roadmap.md)
