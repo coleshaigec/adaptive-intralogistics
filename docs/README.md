@@ -14,4 +14,6 @@ consequences. Keep verification records here with the platform, commands, result
 - [Engineering register](engineering-register.md)
 - [P2.1b milestone progress](p2.1b-progress.md)
 - [P2.1b physical execution technical review](p2.1b.md)
+- [P2.1c physical execution recording technical review](p2.1c.md)
+- [P2.1c milestone progress](p2.1c-progress.md)
 - [Implementation roadmap](roadmap.md)

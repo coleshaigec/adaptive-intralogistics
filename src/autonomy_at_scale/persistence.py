@@ -1,22 +1,28 @@
 """Bounded, append-order Parquet recording for independent simulation replications."""
 
+from __future__ import annotations
+
 import json
 import os
 import platform
 from collections.abc import Collection, Mapping
 from contextlib import ExitStack, suppress
+from hashlib import sha256
 from math import isfinite
 from numbers import Integral, Real
 from pathlib import Path
 from tempfile import mkstemp
 from types import TracebackType
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
 from autonomy_at_scale.trajectory import TrajectorySegment
+
+if TYPE_CHECKING:
+    from autonomy_at_scale.facility import Facility
 
 ARTIFACT_CONTRACT_VERSION = 1
 TRAJECTORY_SCHEMA_VERSION = 1
@@ -47,6 +53,31 @@ BUFFER_EVENT_SCHEMA = pa.schema(
         pa.field("robot_id", pa.int64(), nullable=False),
         pa.field("buffer_id", pa.string(), nullable=False),
         pa.field("event_kind", pa.int8(), nullable=False),
+    ]
+)
+
+CONTACT_EPISODE_SCHEMA = pa.schema(
+    [
+        pa.field("entity_a_kind", pa.int8(), nullable=False),
+        pa.field("entity_a_id", pa.int64(), nullable=False),
+        pa.field("entity_b_kind", pa.int8(), nullable=False),
+        pa.field("entity_b_id", pa.int64(), nullable=False),
+        pa.field("t_start", pa.float64(), nullable=False),
+        pa.field("t_end", pa.float64(), nullable=False),
+        pa.field("duration", pa.float64(), nullable=False),
+        pa.field("min_separation", pa.float64(), nullable=False),
+        pa.field("required_separation", pa.float64(), nullable=False),
+        pa.field("termination_reason", pa.int8(), nullable=False),
+    ]
+)
+PASSAGE_VIOLATION_SCHEMA = pa.schema(
+    [
+        pa.field("resource_id", pa.string(), nullable=False),
+        pa.field("t_start", pa.float64(), nullable=False),
+        pa.field("t_end", pa.float64(), nullable=False),
+        pa.field("duration", pa.float64(), nullable=False),
+        pa.field("peak_occupancy", pa.int64(), nullable=False),
+        pa.field("horizon_censored", pa.bool_(), nullable=False),
     ]
 )
 
@@ -319,6 +350,7 @@ class RunRecorder:
         enabled_tables: Collection[str] = ("trajectories", "buffer_events"),
         buffer_ids: frozenset[str] = frozenset(),
         git_revision: str | None = None,
+        facility: Facility | None = None,
         row_buffer_limit: int = 8192,
         compression: str | None = "zstd",
         compression_level: int | None = 1,
@@ -331,12 +363,35 @@ class RunRecorder:
         intended = _time(intended_end, "intended_end")
         if intended < self._start:
             raise ValueError("intended_end precedes simulation_start")
+        self._facility = facility
+        self._next_buffer_sequence = 0
+        self._intended_end = intended
+        self._attached = False
+        provenance = {}
+        export = None
+        if facility is not None:
+            from autonomy_at_scale.facility_provenance import (
+                FACILITY_FINGERPRINT_VERSION,
+                facility_export,
+            )
+
+            export = facility_export(facility)
+            provenance = {
+                "facility_fingerprint": sha256(export).hexdigest(),
+                "facility_fingerprint_version": FACILITY_FINGERPRINT_VERSION,
+            }
+            buffer_ids = frozenset(buffer.identifier for buffer in facility.buffers)
         self._buffer_ids = frozenset(buffer_ids)
         if any(
             not isinstance(identifier, str) or not identifier for identifier in self._buffer_ids
         ):
             raise ValueError("buffer IDs must be nonempty strings")
-        schemas = {"trajectories": TRAJECTORY_SCHEMA, "buffer_events": BUFFER_EVENT_SCHEMA}
+        schemas = {
+            "trajectories": TRAJECTORY_SCHEMA,
+            "buffer_events": BUFFER_EVENT_SCHEMA,
+            "contact_episodes": CONTACT_EPISODE_SCHEMA,
+            "passage_violations": PASSAGE_VIOLATION_SCHEMA,
+        }
         requested = set(enabled_tables)
         if requested - schemas.keys():
             raise ValueError(f"unknown tables: {requested - schemas.keys()}")
@@ -347,10 +402,16 @@ class RunRecorder:
                 "table_schema_versions": {
                     "trajectories": TRAJECTORY_SCHEMA_VERSION,
                     "buffer_events": BUFFER_EVENT_SCHEMA_VERSION,
+                    **{
+                        name: 1
+                        for name in ("contact_episodes", "passage_violations")
+                        if name in requested
+                    },
                 },
                 "run_id": run_id,
                 "root_seed": _nonnegative_integer(root_seed, "root_seed"),
                 "facility_id": facility_id,
+                **provenance,
                 "configuration": dict(configuration),
                 "simulation_start": self._start,
                 "intended_end": intended,
@@ -369,6 +430,8 @@ class RunRecorder:
         self._writers: dict[str, ParquetRecordWriter] = {}
         try:
             _write_json(self.directory / "metadata.json", metadata)
+            if export is not None:
+                (self.directory / "facility.json").write_bytes(export)
             for name in enabled:
                 self._writers[name] = ParquetRecordWriter(
                     self.directory / f"{name}.parquet",
@@ -393,6 +456,28 @@ class RunRecorder:
     def _require_open(self) -> None:
         if self._state != "open":
             raise RuntimeError(f"run is {self._state}")
+
+    def attach_execution(self, start: float, horizon: float, facility: Facility | None) -> None:
+        """Bind one engine with the same horizon and static facility."""
+        self._require_open()
+        if self._attached or (start, horizon) != (self._start, self._intended_end):
+            raise ValueError("recorder already attached or execution horizon differs")
+        if facility is not self._facility:
+            raise ValueError("recorder and execution must share the facility instance")
+        self._attached = True
+
+    def record_membership(self, time: float, robot_id: int, buffer_id: str, entered: bool) -> None:
+        """Use arrival order in this artifact, independently of the event calendar."""
+        self._require_open()
+        if "buffer_events" in self._writers:
+            self.record_buffer_event(
+                time,
+                self._next_buffer_sequence,
+                robot_id,
+                buffer_id,
+                MEMBERSHIP_ENTRY if entered else MEMBERSHIP_EXIT,
+            )
+            self._next_buffer_sequence += 1
 
     def record_trajectory(
         self, entity_id: int, entity_kind: int, segment: TrajectorySegment, realized_end_time: float
@@ -424,6 +509,18 @@ class RunRecorder:
             }
         )
 
+    def record_contact_episode(self, record: Mapping[str, Scalar]) -> None:
+        self._require_open()
+        writer = self._writers.get("contact_episodes")
+        if writer is not None:
+            writer.append(record)
+
+    def record_passage_violation(self, record: Mapping[str, Scalar]) -> None:
+        self._require_open()
+        writer = self._writers.get("passage_violations")
+        if writer is not None:
+            writer.append(record)
+
     def finalize(self, actual_end_time: float) -> None:
         self._require_open()
         actual_end = _time(actual_end_time, "actual_end_time")
@@ -433,6 +530,8 @@ class RunRecorder:
             for writer in self._writers.values():
                 writer.close()
             artifacts = {"metadata": "metadata.json"}
+            if self._facility is not None:
+                artifacts["facility"] = "facility.json"
             for name, writer in self._writers.items():
                 artifacts[name] = writer.destination.name
             for filename in artifacts.values():

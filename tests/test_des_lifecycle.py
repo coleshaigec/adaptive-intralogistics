@@ -135,6 +135,7 @@ def test_p2_1b_t04_bounded_dynamic_ids() -> None:
         "_entities",
         "_initial_pedestrians",
         "_routes",
+        "_monitor",
         "_buffers",
     }
     evidence(

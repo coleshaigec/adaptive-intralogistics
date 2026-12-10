@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from enum import IntEnum, StrEnum
 from math import dist, isfinite
@@ -9,6 +10,11 @@ from numbers import Integral
 from typing import TYPE_CHECKING
 
 from autonomy_at_scale.event_calendar import Event, EventCalendar
+from autonomy_at_scale.physical_diagnostics import (
+    DiagnosticMode,
+    DiagnosticSummary,
+    PhysicalMonitor,
+)
 from autonomy_at_scale.trajectory import (
     Position2D,
     TrajectorySegment,
@@ -18,6 +24,7 @@ from autonomy_at_scale.trajectory import (
 
 if TYPE_CHECKING:
     from autonomy_at_scale.facility import Edge, EmbeddedGraph, Facility, HoldingBuffer
+    from autonomy_at_scale.persistence import RunRecorder
 
 WAYPOINT_TOLERANCE = 1e-9
 
@@ -252,6 +259,8 @@ class DESEngine:
         *,
         same_timestamp_limit: int = 100_000,
         facility: Facility | None = None,
+        recorder: RunRecorder | None = None,
+        diagnostic_mode: DiagnosticMode = DiagnosticMode.RECORD,
     ) -> None:
         self._start_time = _time(start_time, "start_time")
         self._horizon = _time(horizon, "horizon")
@@ -281,6 +290,20 @@ class DESEngine:
         self._pedestrian_departures = 0
         self._peak_active_pedestrians = 0
         self._retirements = 0
+        mode = DiagnosticMode(diagnostic_mode)
+        self._monitor = None
+        if mode is not DiagnosticMode.OFF:
+            from autonomy_at_scale.facility import PhysicalParameters
+
+            self._monitor = PhysicalMonitor(
+                mode,
+                facility.physical if facility is not None else PhysicalParameters(),
+                facility.passage if facility is not None else None,
+                recorder,
+            )
+        self._recorder = recorder
+        if recorder is not None:
+            recorder.attach_execution(self._start_time, self._horizon, facility)
         self._facility = facility
         self._routes: dict[EntityIdentity, _RouteProgress] = {}
         self._buffers = (
@@ -881,6 +904,14 @@ class DESEngine:
             or (sequence_id is None and self._started)
         ):
             raise SimulatorIntegrityError("inconsistent logical membership transition")
+        if self._recorder is not None:
+            try:
+                self._recorder.record_membership(time, robot_id, buffer_id, entered)
+            except BaseException:
+                self._failed = True
+                with suppress(Exception):
+                    self._recorder.abort()
+                raise
 
     def _require_active(self) -> None:
         if self._failed:
@@ -918,6 +949,29 @@ class DESEngine:
             self._precedence = None
             self._timestamp_events = 0
 
+    @property
+    def diagnostic_summary(self) -> DiagnosticSummary:
+        return self._monitor.summary if self._monitor is not None else DiagnosticSummary()
+
+    def _passage_routes(self) -> set[EntityIdentity]:
+        if self._facility is None:
+            return set()
+        edges = self._facility.passage.edges
+        return {
+            identity
+            for identity, route in self._routes.items()
+            if identity[0] == ROBOT and route.edge_ids[route.index] in edges
+        }
+
+    def _observe_elapsed(self, end: float) -> None:
+        monitor = self._monitor
+        if monitor is not None and end > self._current_time:
+            monitor.observe_contacts(self._current_time, end, self._entities)
+            routed = self._passage_routes()
+            monitor.observe_passage(
+                self._current_time, end, self._entities, routed, self._routes.keys() - routed
+            )
+
     def step(self) -> Event | None:
         """Process one valid event, or reach the horizon and return None.
 
@@ -927,14 +981,20 @@ class DESEngine:
         self._require_active()
         if self._executing:
             raise SimulatorIntegrityError("nested event execution")
+        initial = not self._started
         self._started = True
         self._executing = True
         try:
+            if initial and self._monitor is not None:
+                self._monitor.observe_contacts(
+                    self._current_time, self._current_time, self._entities
+                )
             while self._calendar and self._calendar.peek().time <= self._horizon:
                 event = self._calendar.pop()
                 if self._is_stale(event):
                     self._stale_events += 1
                     continue
+                self._observe_elapsed(event.time)
                 self._advance_to(event.time)
                 if self._precedence is not None and event.precedence < self._precedence:
                     raise SimulatorIntegrityError("calendar re-entered an earlier precedence phase")
@@ -946,14 +1006,30 @@ class DESEngine:
                 self._precedence = event.precedence
                 self._last_buffer_outcome = None
                 self._dispatch(event)
+                if self._monitor is not None:
+                    self._monitor.observe_contacts(event.time, event.time, self._entities)
+                    self._monitor.track_passage(self._passage_routes())
                 self._timestamp_events += 1
                 self._valid_events += 1
                 return event
+            self._observe_elapsed(self._horizon)
             self._advance_to(self._horizon)
+            if self._monitor is not None:
+                routed = self._passage_routes()
+                self._monitor.observe_passage(
+                    self._horizon,
+                    self._horizon,
+                    self._entities,
+                    routed,
+                    self._routes.keys() - routed,
+                )
+                self._monitor.finish(self._horizon)
             for identity, entity in self._entities.items():
                 if entity.current_trajectory is not None:
                     self._retire_trajectory(identity, entity.current_trajectory, self._horizon)
             self._routes.clear()
+            if self._recorder is not None:
+                self._recorder.finalize(self._current_time)
             self._finalized = True
             return None
         except BaseException:
@@ -961,6 +1037,9 @@ class DESEngine:
             raise
         finally:
             self._executing = False
+            if self._failed and self._recorder is not None:
+                with suppress(Exception):
+                    self._recorder.abort()
 
     def run(self) -> None:
         """Process eligible events to normal inclusive-horizon termination."""
@@ -1092,4 +1171,6 @@ class DESEngine:
             raise SimulatorIntegrityError(
                 "cannot retire a nonauthoritative or out-of-interval segment"
             )
+        if self._recorder is not None:
+            self._recorder.record_trajectory(identity[1], identity[0], segment, actual_end)
         self._retirements += 1

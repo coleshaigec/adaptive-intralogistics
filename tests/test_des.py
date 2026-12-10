@@ -737,6 +737,7 @@ def test_p2_1a_t23_no_retained_trajectory_history() -> None:
         "_entities",
         "_initial_pedestrians",
         "_routes",
+        "_monitor",
         "_buffers",
     }
     assert engine._calendar._heap == [] and engine._calendar._next_sequence_id == 20_000

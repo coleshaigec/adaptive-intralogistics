@@ -14,7 +14,8 @@ dependencies for planning.
 | P1.4b | Finalized facility geometry, abstract holding buffers, and static access verification | Accepted and committed |
 | P1.5 | Incremental Parquet persistence and visualization data contract | Accepted and committed |
 | P2.1a | Authoritative DES clock, scripted events and physical entity state | Accepted and committed |
-| P2.1b | Physical lifecycles, scripted traversal and buffer execution | Submitted for researcher review |
+| P2.1b | Physical lifecycles, scripted traversal and buffer execution | Accepted and committed |
+| P2.1c | Physical artifact recording and diagnostic monitoring | Submitted for researcher review |
 | Unassigned | DTMC primitives and arrival-mark composition | Planned |
 | P1.4 | Integrated infrastructure verification, profiling, and performance benchmarking after the relevant components are complete | Planned |
 

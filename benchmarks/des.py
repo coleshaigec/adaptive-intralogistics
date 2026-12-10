@@ -11,6 +11,7 @@ from pathlib import Path
 from time import perf_counter, process_time
 
 from autonomy_at_scale.des import DESEngine
+from autonomy_at_scale.physical_diagnostics import DiagnosticMode
 from autonomy_at_scale.trajectory import TrajectorySegment
 
 ENTITIES = 48
@@ -39,7 +40,7 @@ def _peak_rss() -> int:
 
 
 def _execute() -> DESEngine:
-    engine = DESEngine(0, HORIZON)
+    engine = DESEngine(0, HORIZON, diagnostic_mode=DiagnosticMode.OFF)
     for index in range(ENTITIES):
         kind, entity = divmod(index, PER_KIND)
         engine.register_entity(
