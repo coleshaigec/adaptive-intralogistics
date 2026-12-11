@@ -50,12 +50,16 @@ class DiagnosticSummary:
     diagnostic_pair_queries: int = 0
     diagnostic_intervals_checked: int = 0
     peak_active_contact_episodes: int = 0
+    episodes_with_stationary_robot: int = 0
+    episodes_with_moving_robot: int = 0
 
 
 @dataclass(slots=True)
 class _Contact:
     onset: float
     minimum_squared: float
+    stationary_robot: bool = False
+    moving_robot: bool = False
 
 
 @dataclass(slots=True)
@@ -97,10 +101,24 @@ def _contact_interval(
     reverse = first_contact_time(
         _reverse(a, end, end - start), _reverse(b, end, end - start), threshold
     )
-    if reverse is None:
-        raise ArithmeticError("forward and reversed contact queries disagree")
-    # Clamp ordering when absolute timestamps round a very short contact interval.
-    return first, max(first, min(end, end - reverse)), squared, False
+    if reverse is not None:
+        return first, max(first, min(end, end - reverse)), squared, False
+
+    # Convex squared separation is nondecreasing after its minimizer.
+    # Preserve the forward-detected episode when reversal rounds away the root.
+    inside, outside = max(first, minimizer), end
+    for _ in range(64):
+        middle = inside + (outside - inside) / 2
+        if middle in (inside, outside):
+            break
+        if (
+            first_contact_time(_portion(a, middle, middle), _portion(b, middle, middle), threshold)
+            is None
+        ):
+            outside = middle
+        else:
+            inside = middle
+    return first, inside, squared, False
 
 
 class PhysicalMonitor:
@@ -118,6 +136,7 @@ class PhysicalMonitor:
         self._passage = passage
         self._recorder = recorder
         self._active: dict[Pair, _Contact] = {}
+        self._stationary = self._moving = 0
         self._passage_episode: _PassageEpisode | None = None
         self._interrupted: set[EntityIdentity] = set()
         self._rr = self._rp = self._passages = self._peak_occupancy = 0
@@ -136,6 +155,8 @@ class PhysicalMonitor:
             self._queries,
             self._intervals,
             self._peak_active,
+            self._stationary,
+            self._moving,
         )
 
     def _threshold(self, pair: Pair) -> float:
@@ -149,6 +170,8 @@ class PhysicalMonitor:
         episode = self._active.pop(pair)
         duration = end - episode.onset
         self._contact_seconds += duration
+        self._stationary += int(episode.stationary_robot)
+        self._moving += int(episode.moving_robot)
         if self._recorder is not None:
             a, b = pair
             self._recorder.record_contact_episode(
@@ -164,6 +187,24 @@ class PhysicalMonitor:
                     required_separation=self._threshold(pair),
                     termination_reason=int(reason),
                 )
+            )
+
+            motion = (
+                "mixed"
+                if episode.stationary_robot and episode.moving_robot
+                else "stationary"
+                if episode.stationary_robot
+                else "moving"
+            )
+            self._recorder.record_execution(
+                {
+                    "time": end,
+                    "outcome": "robot_robot_contact" if b[0] == 0 else "robot_pedestrian_contact",
+                    "robot": a[1],
+                    "commitment": None,
+                    "edge": None,
+                    "reason": motion,
+                }
             )
 
     def observe_contacts(
@@ -208,6 +249,12 @@ class PhysicalMonitor:
                 earliest = first if earliest is None else min(earliest, first)
             else:
                 episode.minimum_squared = min(episode.minimum_squared, squared)
+            for identity in pair:
+                if identity[0] == 0:
+                    if external[identity].velocity == (0, 0):
+                        episode.stationary_robot = True
+                    else:
+                        episode.moving_robot = True
             if not at_end:
                 self._close(pair, last, TerminationReason.SEPARATED)
         if earliest is not None and self.mode is DiagnosticMode.STRICT:

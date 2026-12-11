@@ -242,7 +242,7 @@ class Production:
         )
 
     def overdue(self) -> int:
-        return sum(self.engine.current_time >= active.deadline for active in self._jobs.values())
+        return sum(self.engine.current_time > active.deadline for active in self._jobs.values())
 
     def distance(self, origin: str, destination: str) -> float:
         distance = self.distances.distance(origin, destination)
@@ -355,6 +355,20 @@ class Production:
         del self._assigned[req.robot]
         self._record(active, "assignment_cancelled")
         req.robot, req.stage = None, TransportStage.UNASSIGNED
+
+    def reassign(self, request_id: int, robot: int) -> None:
+        """Transfer an unpicked request without altering either robot's motion."""
+        self.engine._require_active()
+        active, request = self._request(request_id, TransportStage.ASSIGNED)
+        self.engine._external_trajectory((ROBOT, robot))
+        if robot in self._assigned:
+            raise ValueError("replacement robot already has an assignment")
+        assert request.robot is not None
+        self._record(active, "assignment_cancelled")
+        del self._assigned[request.robot]
+        request.robot = robot
+        self._assigned[robot] = request.value
+        self._record(active, "assigned")
 
     def _request(self, request_id: int, stage: TransportStage) -> tuple[_Active, _Request]:
         active = self._requests.get(request_id)
@@ -475,6 +489,8 @@ class Production:
             req = active.request
             assert req is not None and req.robot is not None
             self._cut_motion(req.robot, completion.phase == "pickup")
+            if self.engine._fleet is not None:
+                self.engine._fleet._handling_complete(req.robot)
             if completion.phase == "pickup":
                 req.stage = TransportStage.LOADED
                 return
@@ -532,7 +548,7 @@ class Production:
         active.lateness += self.economics.lateness_between(
             active.job.weight, max(a - active.deadline, 0), max(b - active.deadline, 0)
         )
-        if not active.violated and now >= active.deadline:
+        if not active.violated and now > active.deadline:
             self.violations += 1
             active.violated = True
             self._record(active, "first_deadline_violation", detail=max(a, active.deadline))

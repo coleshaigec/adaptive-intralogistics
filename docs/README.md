@@ -26,3 +26,7 @@ consequences. Keep verification records here with the platform, commands, result
 - [Production lifecycle and economic model](models/production-economics.md)
 - [P2.4b production technical review](p2.4b.md)
 - [Implementation roadmap](roadmap.md)
+- [Common robot execution model](models/robot-execution.md)
+- [P3.1 technical review](p3.1.md)
+- [P3.1 progress and verification](p3.1-progress.md)
+- [P3.1b nominal predictive execution review](p3.1b.md)

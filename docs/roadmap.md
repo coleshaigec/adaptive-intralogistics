@@ -21,6 +21,8 @@ dependencies for planning.
 | P2.3b | Pedestrian PDMP execution and environmental characterization | Accepted and committed |
 | P2.4a | Policy-independent information infrastructure and observation semantics | Committed at bac0b43 |
 | P2.4b | Production lifecycle, deadline shocks and economic primitives | Submitted for researcher review |
+| P3.1 | Common robot execution, local control and operational progress | Partial implementation submitted for researcher review. See [review](p3.1.md). |
+| P3.1b | Nominal predictive pedestrian control, immediate clearance and planner interfaces | Submitted for researcher review. See [technical review](p3.1b.md). |
 | Unassigned | DTMC primitives and arrival-mark composition | Planned |
 | P1.4 | Integrated infrastructure verification, profiling, and performance benchmarking after the relevant components are complete | Planned |
 

@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from autonomy_at_scale.information import InformationTransport
     from autonomy_at_scale.persistence import RunRecorder
     from autonomy_at_scale.production import Production
+    from autonomy_at_scale.robot_execution import Fleet
 
 WAYPOINT_TOLERANCE = 1e-9
 
@@ -53,6 +54,7 @@ class EventKind(IntEnum):
     PEDESTRIAN_CANDIDATE = 10
     INFORMATION_MESSAGE = 11
     PRODUCTION = 12
+    ROBOT_CONTROL = 13
 
 
 class Precedence(IntEnum):
@@ -258,6 +260,8 @@ def _time(value: float, label: str) -> float:
 class DESEngine:
     """Own a replication's clock, calendar and current physical state."""
 
+    _fleet: Fleet | None = None
+
     def __init__(
         self,
         start_time: float,
@@ -461,6 +465,8 @@ class DESEngine:
         self._routes.pop(identity, None)
         self._active_pedestrians -= 1
         self._pedestrian_departures += 1
+        if self._fleet is not None:
+            self._fleet._changed(identity)
 
     def schedule_motion_change(
         self,
@@ -771,7 +777,9 @@ class DESEngine:
         position = self._portal(state.definition.entrance)
         if not dist(position_at(segment, self._current_time), position) <= WAYPOINT_TOLERANCE:
             raise SimulatorIntegrityError("robot is not at the selected buffer entrance")
-        if state.entry is not None:
+        if state.entry is not None or (
+            self._fleet is not None and request.robot_id in self._fleet.commitments
+        ):
             self._buffer_outcome(event, request, BufferStatus.ENTRANCE_BUSY)
             return
         if state.used_capacity >= state.definition.capacity:
@@ -847,6 +855,8 @@ class DESEngine:
         )
         state.parked.add(payload.robot_id)
         state.entry = None
+        if self._fleet is not None:
+            self._fleet._changed(identity)
         self._membership_transition(
             event.time, event.sequence_id, payload.robot_id, payload.buffer_id, True
         )
@@ -877,7 +887,9 @@ class DESEngine:
         identity = (ROBOT, payload.robot_id)
         entity = self._entities[identity]
         position = self._portal(state.definition.exit)
-        if not self._portal_available(position):
+        if not self._portal_available(position) or (
+            self._fleet is not None and not self._fleet._portal_clear(position)
+        ):
             state.exit = replace(operation, blocked=True)
             self._buffer_outcome(event, payload, BufferStatus.BLOCKED, operation.identifier)
             return
@@ -963,11 +975,14 @@ class DESEngine:
         if self._facility is None:
             return set()
         edges = self._facility.passage.edges
-        return {
+        planned = {
             identity
             for identity, route in self._routes.items()
             if identity[0] == ROBOT and route.edge_ids[route.index] in edges
         }
+        if self._fleet is not None and (owner := self._fleet._owners.get("narrow")) is not None:
+            planned.add((ROBOT, owner))
+        return planned
 
     def _observe_elapsed(self, end: float) -> None:
         monitor = self._monitor
@@ -1047,6 +1062,8 @@ class DESEngine:
                     self._recorder.abort()
 
     def _finalize_artifacts(self) -> None:
+        if self._fleet is not None:
+            self._fleet._finalize()
         if self._production is not None:
             self._production._finalize()
         if self._recorder is not None:
@@ -1058,6 +1075,8 @@ class DESEngine:
             pass
 
     def _is_stale(self, event: Event) -> bool:
+        if event.kind == EventKind.ROBOT_CONTROL and self._fleet is not None:
+            return self._fleet._stale(event)
         if event.kind == EventKind.PRODUCTION and self._production is not None:
             return self._production._stale(event)
         if event.kind in (EventKind.BUFFER_COMPLETION, EventKind.BUFFER_RETRY):
@@ -1093,6 +1112,9 @@ class DESEngine:
         self._information = transport
 
     def _dispatch(self, event: Event) -> None:
+        if event.kind == EventKind.ROBOT_CONTROL and self._fleet is not None:
+            self._fleet._dispatch(event)
+            return
         if event.kind == EventKind.PRODUCTION:
             if self._production is None:
                 raise SimulatorIntegrityError("production event without subsystem")
@@ -1178,6 +1200,8 @@ class DESEngine:
             raise SimulatorIntegrityError("cannot install a segment outside the clock domain")
         if self._production is not None:
             self._production._check_motion(identity, segment, lifecycle)
+        if self._fleet is not None:
+            self._fleet._validate_install(identity, segment, lifecycle)
         entity = PhysicalEntity(*identity, segment, lifecycle=lifecycle, buffer_id=buffer_id)
         try:
             if (segment.t_end < self._horizon or complete_at_horizon) and schedule_completion:
@@ -1192,6 +1216,8 @@ class DESEngine:
                 self._retire_trajectory(identity, preceding.current_trajectory, self._current_time)
             self._entities[identity] = entity
             self._installations += 1
+            if self._fleet is not None:
+                self._fleet._changed(identity)
         except BaseException:
             self._failed = True
             raise

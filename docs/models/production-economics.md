@@ -23,70 +23,77 @@ admissible physical actions and discrete service starts. Completion credits
 the next production step exactly once. Completed history is streamed in
 the optional production Parquet table, without an in-memory archive.
 
-For each released unfinished (j) let (d_j(t)) be its current absolute
-deadline. Running cost is
-[
-c(t)=sum_{j,mathrm{unfinished}}
- [h_j+w_jmathbf1_{tge d_j(t)}min(e^{eta(t-d_j(t))},M)]
- +etasum_r|dot x_r(t)|.
-]
-With (L_*=log(M)/eta),
-(Phi_j(L)=w_joperatorname{expm1}(eta L)/eta) for
-(Lle L_*), and (Phi_j(L)=w_j(M-1)/eta+w_jM(L-L_*))
-after the cap. Integrate holding as (h_j(e-b)) and lateness as
-(Phi_j((e-d)_+)-Phi_j((b-d)_+)). The code integrates the curved
-part directly as (w_j e^{eta v}[-operatorname{expm1}(-eta(v-u))]/eta)
-over ([u,v]) below the cap and the remainder linearly. Observation starts
-at the engine start or release, whichever is later. A deadline revision
-settles the old interval first. Retired trajectories and load-transition
-cuts integrate executed distance at constant velocity. The load flag
-starts at pickup completion and ends at drop-off completion. Abandoned
-pre-pickup distance remains unloaded travel and the assignment cancellation
-row provides a join point for future attribution. Energy is an incremental
-distance proxy under unlimited endurance. No impulse penalties are charged.
+For each released unfinished \(j\), \(d_j(t)\) is its current absolute
+deadline. The running cost is
+\[
+c(t)=\sum_{j\ \mathrm{unfinished}}
+ [h_j+w_j\mathbf{1}_{t\ge d_j(t)}\min(e^{\beta(t-d_j(t))},M)]
+ +\eta\sum_r\|\dot x_r(t)\|.
+\]
+With \(L_*=\log(M)/\beta\),
+\[
+\Phi_j(L)=
+\begin{cases}
+(w_j/\beta)\operatorname{expm1}(\beta L),&0\le L\le L_*,\\
+(w_j/\beta)(M-1)+w_j M(L-L_*),&L>L_*.
+\end{cases}
+\]
+Integrate holding as \(h_j(e-b)\) and lateness as
+\(\Phi_j((e-d)_+)-\Phi_j((b-d)_+)\).
+The curved part on \([u,v]\) below the cap is computed directly as
+\(w_j e^{\beta v}[-\operatorname{expm1}(-\beta(v-u))]/\beta\).
+The tail is linear. Observation starts at simulation start or release,
+whichever is later. Settle the old deadline before changing it. Executed
+motion is integrated over retired piecewise-linear trajectories and at
+load transitions. The robot is loaded from pickup completion through
+drop-off completion. Abandoned pre-pickup travel remains unloaded
+travel. Distance is a traction-energy proxy under unlimited endurance.
+No impulse penalties are charged.
 
-For explicit synthetic generation, (B_j) sums expected processing and
-nominal uninterrupted transport and handling. Deadline (d_j=a_j+alpha_jB_j)
-uses the configured empty distance but no dispatch wait or inflation.
-Exogenous revision clips to (min(d_j,t_s+alpha_{m rush}B_{m remaining})),
-or clips to an explicit absolute replacement. An unavailable target logs a
-skip. An eligible no-change shock also logs its outcome. Authorized
-deadline updates are queued through the attached information transport.
-The authoritative state changes at revision, and recipient state changes
-at delivery.
+The nominal baseline \(B_j\) comprises expected service, handling and
+uninterrupted travel. Synthetic deadlines are \(d_j=a_j+\alpha_jB_j\).
+The configured empty distance is included with no dispatch or inflation.
+At an exogenous shock use
+\[
+d_{\mathrm{new}}=\min(d_{\mathrm{old}}, t_s+\alpha_{\mathrm{rush}}B_{\mathrm{remaining}})
+\]
+or clip to an explicit absolute replacement. An unavailable target and an
+eligible no-change shock each log their outcomes. An authorized update
+goes through the information transport. Authority changes at revision;
+recipient state changes at delivery.
 
-Mean residual for active Erlang service of shape (k), rate (lambda),
-and elapsed (a) is
-[
-rac{sum_{n=0}^{k-1}(k-n)(lambda a)^n/n!}
-     {lambdasum_{n=0}^{k-1}(lambda a)^n/n!}.
-]
-This follows by conditioning the phase-count Poisson process on
-(N(a)<k). Terms are scaled at the largest retained term. A stale report
-uses the residual at its observation timestamp minus its age, floored at
-zero. This is an explicit point approximation to uncertain service state.
-Known present activity requires a current confirmation. Estimators never
-take a sampled finish time. Queue workload uses caller-supplied preceding
-workload and active residual. Future queue allowances are explicit inputs.
+For Erlang shape \(k\), rate \(\lambda\), and elapsed activity \(a\),
+the mean residual is
+\[
+\frac{\sum_{n=0}^{k-1}(k-n)(\lambda a)^n/n!}
+     {\lambda\sum_{n=0}^{k-1}(\lambda a)^n/n!}.
+\]
+Condition the phase-count Poisson process on \(N(a)<k\). Scale the terms
+at the largest retained term. A stale observation uses its conditional
+residual minus its age, floored at zero. This point approximation avoids
+assuming the report confirms that the service is still active. No sampled
+finish time is used. Queue workload uses observed preceding operations and
+active residual. Future queue allowances are explicit inputs.
 
 Nominal transport time is
-(	heta_{m dispatch}+ar D_{m empty}/v_{m nom}
-+kappa_{m tr}D_G/v_{m nom}+mu_{m pick}+mu_{m drop}).
-Assigned requests replace dispatch and repositioning with explicit remaining
-pickup distance. Pickup and drop-off in progress take observed residual inputs.
-Loaded requests use explicit remaining loaded distance and drop-off only.
-Completed requests contribute zero. The shock estimate uses residual
-handling or service where active, removes completed stages, and retains
-full nominal leg distance until a loaded-distance observation is available.
-Distances come from a cached directed graph computation. Unreachable
-destinations are explicit errors. The estimator composes remaining service,
-queueing, transport and handling terms without querying physical state.
+\[
+\theta_{\mathrm{dispatch}}+
+\frac{\bar D_{\mathrm{empty}}+\kappa_{\mathrm{tr}}D_G}{v_{\mathrm{nom}}}
++\mu_{\mathrm{pick}}+\mu_{\mathrm{drop}}.
+\]
+Assigned requests use explicit remaining empty travel in place of dispatch
+and repositioning. Pickup and drop-off use observed residuals. Loaded
+requests include remaining loaded travel and drop-off. Completion contributes
+zero. The shock estimate keeps full nominal loaded distance without a
+trusted progress estimate. Distances come from the directed graph cache;
+unreachable destinations are explicit errors.
 
-Realized marginal cost uses (t,d_j(t)). Anticipatory priority evaluates the
-same curve at (widehat C=t+widehat R) and observed deadline (d_{m obs}).
-Slack (widehat S=d_{m obs}-widehat C). This is a nonlinear point
-approximation, not an expected cost. Use the parent job's observed parameters
-for each request. Projected slack does not mutate deadlines.
+Realized marginal cost uses \(t,d_j(t)\). Anticipatory priority evaluates the
+same curve at \(\widehat C=t+\widehat R\) and observed deadline
+\(d_{\mathrm{obs}}\), with slack \(\widehat S=d_{\mathrm{obs}}-\widehat C\).
+This is a nonlinear point approximation, not an expected cost. Use the
+parent job's observed parameters for a request. Priority cannot mutate a
+deadline.
 
 Service innovations derive from the production seed, the phase-specific
 stream production.service.processing, production.service.pickup, or
@@ -100,11 +107,13 @@ A production fixture with an attached facility uses actual dock vertex IDs for
 handling and shortest directed robot routes. Handling starts require a
 stationary robot at the specified dock. Motion replacement during handling
 fails before changing the installed trajectory. Geometry-free analytical
-fixtures assert readiness externally. The first violation is detected during
-settlement and stores its effective crossing time in the detail field. An
-initial overdue job counts from observation start. A completion exactly at its
-deadline can leave a first-violation marker for the threshold reached at the
-completion boundary, with zero elapsed lateness.
+fixtures assert readiness externally. Strict overdue status is
+\(t>d_j(t)\). Settlement at a strictly later epoch confirms that the
+boundary was crossed while unfinished and records the effective boundary
+and the confirmation timestamp. Completion exactly at \(d_j\) is on time.
+The running cost curve at equality is unchanged. An already-past revised
+deadline can be confirmed at the shock, with effective time no earlier
+than that revision. No epsilon-time or periodic event is introduced.
 
 The optional version-1 production ledger stores time (seconds), outcome,
 logical IDs, station/OD endpoints, original and current absolute deadline,
