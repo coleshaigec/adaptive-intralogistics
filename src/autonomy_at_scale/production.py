@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import suppress
 from dataclasses import dataclass
 from math import dist, fsum, hypot, isfinite
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from autonomy_at_scale.des import (
     ROBOT,
@@ -30,9 +30,12 @@ from autonomy_at_scale.trajectory import position_at
 if TYPE_CHECKING:
     from autonomy_at_scale.des import DESEngine, EntityIdentity
     from autonomy_at_scale.event_calendar import Event
-    from autonomy_at_scale.facility_diagnostics import DirectedDistances
     from autonomy_at_scale.information import Channel, InformationTransport
     from autonomy_at_scale.trajectory import TrajectorySegment
+
+
+class DistanceLookup(Protocol):
+    def distance(self, source: str, destination: str) -> float: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,7 +180,7 @@ class Production:
         pickup: ErlangService,
         dropoff: ErlangService,
         nominal: TransportEstimate,
-        distances: DirectedDistances,
+        distances: DistanceLookup,
         information: InformationTransport | None = None,
         deadline_channels: tuple[Channel, ...] = (),
     ) -> None:
@@ -302,6 +305,53 @@ class Production:
             return self.pickup.residual(elapsed) + travel + self.dropoff.mean + future
         return self.nominal.uninterrupted(self.distance(step.origin, step.destination)) + future
 
+    def planning_reports(self):
+        """ERP snapshot without assigned robot identities or sampled service end times."""
+        from autonomy_at_scale.planning_integration import JobReport
+
+        result = []
+        for active in self._jobs.values():
+            request = active.request
+            step = active.job.route[active.step]
+            tail = self.baseline(active.job.route[active.step + 1 :])
+            service = (
+                step.service
+                if isinstance(step, Operation) and active.service_started is not None
+                else None
+            )
+            # Handling state is physical and is only available through robot reports.
+            # The latest ERP route obligation remains assigned until completion is reported.
+            stage = (
+                ("unassigned" if request.robot is None else "assigned") if request else "processing"
+            )
+            if request:
+                assert isinstance(step, Leg)
+                nominal = (
+                    self.nominal.uninterrupted(self.distance(step.origin, step.destination)) + tail
+                )
+            else:
+                nominal = self._nominal_remaining(active)
+            result.append(
+                JobReport(
+                    active.job.identifier,
+                    active.deadline,
+                    active.job.holding,
+                    active.job.weight,
+                    stage,
+                    request.value.identifier if request else None,
+                    step.origin if isinstance(step, Leg) else None,
+                    step.destination if isinstance(step, Leg) else None,
+                    nominal,
+                    tail,
+                    self.pickup.mean,
+                    self.dropoff.mean,
+                    service.shape if service else None,
+                    service.rate if service else None,
+                    active.service_started if service else None,
+                )
+            )
+        return tuple(result)
+
     def schedule_release(self, job: Job) -> None:
         self.engine._schedule(
             job.released, Precedence.EXOGENOUS_PHYSICAL, EventKind.PRODUCTION, job
@@ -375,6 +425,15 @@ class Production:
         if active is None or active.request is None or active.request.stage is not stage:
             raise ValueError(f"request is not in {stage.value}")
         return active, active.request
+
+    def start_next_operation(self, station: str) -> int | None:
+        """Start the earliest ready operation, breaking equal epochs by job ID."""
+        eligible = self.eligible(station)
+        if not eligible:
+            return None
+        job = min(eligible, key=lambda identifier: (self._jobs[identifier].ready_at, identifier))
+        self.start_operation(job)
+        return job
 
     def start_operation(self, job: int) -> None:
         active = self._jobs[job]

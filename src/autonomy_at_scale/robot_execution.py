@@ -123,6 +123,7 @@ class Commitment:
     continuation: tuple[str, ...] = ()
     stopped_at: float | None = None
     stop_reason: str | None = None
+    protected_edges: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,7 +168,7 @@ class ExecutionNotice:
 class PlannerPort:
     """Bound command capability. Capture returns only delivered information."""
 
-    __slots__ = ("__fleet", "__recipient", "__robot", "__request_streams")
+    __slots__ = ("__fleet", "__recipient", "__robot", "__request_streams", "__issued_routes")
 
     def __init__(
         self,
@@ -180,12 +181,20 @@ class PlannerPort:
         self.__recipient = recipient
         self.__robot = robot
         self.__request_streams = request_streams
+        self.__issued_routes: dict[int, tuple[str, ...]] = {}
 
     def capture(self) -> RecipientObservations:
         information = self.__fleet.engine._information
         if information is None:
             raise ValueError("no observation channel attached")
         return information.capture(self.__recipient)
+
+    def planning_observations(self):
+        """Decision time and only local own execution. ERP uses delivery channels."""
+        now = self.__fleet.engine.current_time
+        if self.__robot is not None:
+            return now, self.__fleet.planning_report(self.__robot)
+        return now, None
 
     def own_state(self) -> RobotStatus:
         if self.__robot is None:
@@ -235,9 +244,13 @@ class PlannerPort:
         else:
             self.__fleet.assign(robot, request)
 
+    def issued_routes(self) -> tuple[tuple[int, tuple[str, ...]], ...]:
+        return tuple(self.__issued_routes.items())
+
     def tentative(self, robot: int, edges: tuple[str, ...]) -> None:
         self._check_robot(robot)
         self.__fleet.tentative(robot, edges)
+        self.__issued_routes[robot] = edges
 
     def submit(self, robot: int, movement: Movement) -> Admission:
         self._check_robot(robot)
@@ -501,6 +514,43 @@ class Fleet:
             blocked.since if blocked else None,
         )
 
+    def planning_report(self, robot: int):
+        """Trusted publication source. The port grants direct access only for self."""
+        from autonomy_at_scale.planning_integration import RobotReport
+
+        state = self.status(robot)
+        active = self.commitments.get(robot)
+        vertex = None
+        if state.position is not None and state.edge is None:
+            vertex = next(
+                (name for name, v in self.graph.vertices.items() if v.position == state.position),
+                None,
+            )
+        production = self.engine._production
+        stage = (
+            production.inspect(state.parent_job).stage
+            if production is not None and state.parent_job is not None
+            else None
+        )
+        return RobotReport(
+            robot,
+            state.position,
+            state.velocity,
+            state.edge,
+            state.longitudinal,
+            vertex,
+            state.assignment,
+            state.loaded,
+            state.waiting,
+            active.target if active else None,
+            active.continuation if active else (),
+            active.protected_edges if active else (),
+            self.routes[robot],
+            stage,
+            self.engine.inspect_entity(ROBOT, robot).buffer_id,
+            self.engine.inspect_entity(ROBOT, robot).lifecycle.value,
+        )
+
     def _points(self, edge: Edge) -> tuple[Position2D, Position2D]:
         return self.graph.vertices[edge.source].position, self.graph.vertices[
             edge.destination
@@ -633,6 +683,7 @@ class Fleet:
             protected,
             resource,
             continuation=continuation,
+            protected_edges=(movement.edge, *continuation) if protected else (),
         )
         self.commitments[robot] = commit
         self.edge_at[robot] = movement.edge

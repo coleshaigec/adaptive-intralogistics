@@ -30,3 +30,6 @@ consequences. Keep verification records here with the platform, commands, result
 - [P3.1 technical review](p3.1.md)
 - [P3.1 progress and verification](p3.1-progress.md)
 - [P3.1b nominal predictive execution review](p3.1b.md)
+- [Common planning and deterministic forecast model](models/planning-forecast.md)
+- [P3.2 technical review](p3.2.md)
+- [P3.2b planning integration and performance review](p3.2b.md)
