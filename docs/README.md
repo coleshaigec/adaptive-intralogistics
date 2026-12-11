@@ -23,4 +23,6 @@ consequences. Keep verification records here with the platform, commands, result
 - [P2.3b milestone progress](p2.3b-progress.md)
 - [Information architecture scope decision](information-architecture.md)
 - [P2.4a information infrastructure technical review](p2.4a.md)
+- [Production lifecycle and economic model](models/production-economics.md)
+- [P2.4b production technical review](p2.4b.md)
 - [Implementation roadmap](roadmap.md)

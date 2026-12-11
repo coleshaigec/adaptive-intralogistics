@@ -117,6 +117,37 @@ COMMUNICATION_SCHEMA = pa.schema(
     ]
 )
 
+PRODUCTION_SCHEMA = pa.schema(
+    [
+        pa.field("time", pa.float64(), nullable=False),
+        pa.field("outcome", pa.string(), nullable=False),
+        *(
+            pa.field(name, pa.int64(), nullable=True)
+            for name in ("job", "step", "request", "robot")
+        ),
+        *(
+            pa.field(name, pa.string(), nullable=True)
+            for name in ("station", "origin", "destination")
+        ),
+        *(
+            pa.field(name, pa.float64(), nullable=True)
+            for name in (
+                "deadline",
+                "original_deadline",
+                "release",
+                "holding",
+                "lateness",
+                "detail",
+                "holding_rate",
+                "lateness_weight",
+                "queue_wait",
+                "loaded_distance",
+                "unloaded_distance",
+            )
+        ),
+    ]
+)
+
 type Scalar = bool | int | float | str | None
 type JSONValue = None | bool | int | float | str | list[JSONValue] | dict[str, JSONValue]
 
@@ -430,6 +461,7 @@ class RunRecorder:
             "passage_violations": PASSAGE_VIOLATION_SCHEMA,
             "workforce": WORKFORCE_SCHEMA,
             "communication": COMMUNICATION_SCHEMA,
+            "production": PRODUCTION_SCHEMA,
         }
         requested = set(enabled_tables)
         if requested - schemas.keys():
@@ -574,6 +606,12 @@ class RunRecorder:
     def record_communication(self, record: Mapping[str, Scalar]) -> None:
         self._require_open()
         writer = self._writers.get("communication")
+        if writer is not None:
+            writer.append(record)
+
+    def record_production(self, record: Mapping[str, Scalar]) -> None:
+        self._require_open()
+        writer = self._writers.get("production")
         if writer is not None:
             writer.append(record)
 

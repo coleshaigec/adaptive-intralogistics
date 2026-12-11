@@ -32,6 +32,7 @@ not authorize implementation or freeze unresolved scientific decisions.
 | ENG-024 | Research inference | Open | Future job arrivals are an MMPP with a hidden Markov regime. A known constant rate or realized latent regime would give inappropriate planner information. | Job arrival and belief specification | Verify forecast inputs are authorized observations and model parameters, with no hidden regime or future events exposed. |
 | ENG-025 | Research inference | Open | Robot residual time to availability is a composite conditional quantity. Erlang handling durations do not determine its distribution. | Commitment and belief specification | Derive and verify the composite residual law given each planner's information. |
 | ENG-026 | Deferred characterization | Open | Information delivery adds authoritative boundaries. Diagnostic work and transactional backlogs may grow under realistic publication patterns. | Integrated coordination profiling | Measure latency workload, queue occupancy and diagnostic cost before changing event or retention policy. |
+| ENG-027 | Research specification | Open | Production fixture routes and service rates demonstrate lifecycle behavior. No approved route catalogue, calibrated workload or workstation queue policy is present in the baseline. | Before nominal production experiments | Approve explicit facility-linked routes, exogenous arrival parameters, service parameters and capacity assumptions. Preserve policy-independent bookkeeping. |
 
 
 

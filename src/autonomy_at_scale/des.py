@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from autonomy_at_scale.facility import Edge, EmbeddedGraph, Facility, HoldingBuffer
     from autonomy_at_scale.information import InformationTransport
     from autonomy_at_scale.persistence import RunRecorder
+    from autonomy_at_scale.production import Production
 
 WAYPOINT_TOLERANCE = 1e-9
 
@@ -51,6 +52,7 @@ class EventKind(IntEnum):
     PEDESTRIAN_BEHAVIOR = 9
     PEDESTRIAN_CANDIDATE = 10
     INFORMATION_MESSAGE = 11
+    PRODUCTION = 12
 
 
 class Precedence(IntEnum):
@@ -1045,6 +1047,8 @@ class DESEngine:
                     self._recorder.abort()
 
     def _finalize_artifacts(self) -> None:
+        if self._production is not None:
+            self._production._finalize()
         if self._recorder is not None:
             self._recorder.finalize(self._current_time)
 
@@ -1054,6 +1058,8 @@ class DESEngine:
             pass
 
     def _is_stale(self, event: Event) -> bool:
+        if event.kind == EventKind.PRODUCTION and self._production is not None:
+            return self._production._stale(event)
         if event.kind in (EventKind.BUFFER_COMPLETION, EventKind.BUFFER_RETRY):
             return self._is_obsolete_operation(event)
         if event.kind != EventKind.TRAJECTORY_COMPLETION:
@@ -1075,6 +1081,7 @@ class DESEngine:
             or payload.expected_generation != entity.current_trajectory.generation
         )
 
+    _production: Production | None = None
     _information: InformationTransport | None = None
 
     def _attach_information(self, transport: InformationTransport) -> None:
@@ -1086,6 +1093,11 @@ class DESEngine:
         self._information = transport
 
     def _dispatch(self, event: Event) -> None:
+        if event.kind == EventKind.PRODUCTION:
+            if self._production is None:
+                raise SimulatorIntegrityError("production event without subsystem")
+            self._production._dispatch(event)
+            return
         if event.kind == EventKind.INFORMATION_MESSAGE:
             if self._information is None:
                 raise SimulatorIntegrityError("information delivery without transport")
@@ -1164,6 +1176,8 @@ class DESEngine:
     ) -> None:
         if not segment.t0 <= self._current_time <= segment.t_end <= self._horizon:
             raise SimulatorIntegrityError("cannot install a segment outside the clock domain")
+        if self._production is not None:
+            self._production._check_motion(identity, segment, lifecycle)
         entity = PhysicalEntity(*identity, segment, lifecycle=lifecycle, buffer_id=buffer_id)
         try:
             if (segment.t_end < self._horizon or complete_at_horizon) and schedule_completion:
@@ -1193,6 +1207,8 @@ class DESEngine:
             raise SimulatorIntegrityError(
                 "cannot retire a nonauthoritative or out-of-interval segment"
             )
+        if self._production is not None:
+            self._production._retire_motion(identity, segment, actual_end)
         if self._recorder is not None:
             self._recorder.record_trajectory(identity[1], identity[0], segment, actual_end)
         self._retirements += 1
