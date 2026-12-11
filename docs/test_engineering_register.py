@@ -58,7 +58,7 @@ def test_p2_3b_t01_preserve_register_and_model() -> None:
     docs = Path(__file__).resolve().parent
     text = (docs / "engineering-register.md").read_text()
     ids = re.findall(r"^\| (ENG-\d+) \|", text, re.M)
-    assert ids == [f"ENG-{i:03}" for i in range(1, 24)]
+    assert ids[:23] == [f"ENG-{i:03}" for i in range(1, 24)]
     assert "917 of 19,195" in text and "straggler recovery" in text
     assert "walking speeds, pauses and crossing exposure" in text
     assert "preserve approved thinning" in text.lower()

@@ -24,6 +24,7 @@ from autonomy_at_scale.trajectory import (
 
 if TYPE_CHECKING:
     from autonomy_at_scale.facility import Edge, EmbeddedGraph, Facility, HoldingBuffer
+    from autonomy_at_scale.information import InformationTransport
     from autonomy_at_scale.persistence import RunRecorder
 
 WAYPOINT_TOLERANCE = 1e-9
@@ -49,6 +50,7 @@ class EventKind(IntEnum):
     BUFFER_RETRY = 8
     PEDESTRIAN_BEHAVIOR = 9
     PEDESTRIAN_CANDIDATE = 10
+    INFORMATION_MESSAGE = 11
 
 
 class Precedence(IntEnum):
@@ -1073,7 +1075,22 @@ class DESEngine:
             or payload.expected_generation != entity.current_trajectory.generation
         )
 
+    _information: InformationTransport | None = None
+
+    def _attach_information(self, transport: InformationTransport) -> None:
+        self._require_active()
+        if self._started or self._information is not None:
+            raise SimulatorIntegrityError(
+                "information transport must be attached once before execution"
+            )
+        self._information = transport
+
     def _dispatch(self, event: Event) -> None:
+        if event.kind == EventKind.INFORMATION_MESSAGE:
+            if self._information is None:
+                raise SimulatorIntegrityError("information delivery without transport")
+            self._information._deliver(event)
+            return
         payload = event.payload
         if event.kind == EventKind.TRAJECTORY_COMPLETION and isinstance(
             payload, TrajectoryCompletion

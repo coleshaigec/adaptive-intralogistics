@@ -22,4 +22,5 @@ consequences. Keep verification records here with the platform, commands, result
 - [P2.3b pedestrian execution and calibration review](p2.3b.md)
 - [P2.3b milestone progress](p2.3b-progress.md)
 - [Information architecture scope decision](information-architecture.md)
+- [P2.4a information infrastructure technical review](p2.4a.md)
 - [Implementation roadmap](roadmap.md)

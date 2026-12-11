@@ -19,6 +19,7 @@ dependencies for planning.
 | P2.2 | Offline facility animation and physical execution visualization | Accepted and committed |
 | P2.3a | Schedule-driven finite-population pedestrian trip generation | Accepted and committed |
 | P2.3b | Pedestrian PDMP execution and environmental characterization | Accepted and committed |
+| P2.4a | Policy-independent information infrastructure and observation semantics | Submitted for researcher review |
 | Unassigned | DTMC primitives and arrival-mark composition | Planned |
 | P1.4 | Integrated infrastructure verification, profiling, and performance benchmarking after the relevant components are complete | Planned |
 
