@@ -17,4 +17,6 @@ consequences. Keep verification records here with the platform, commands, result
 - [P2.1c physical execution recording technical review](p2.1c.md)
 - [P2.1c milestone progress](p2.1c-progress.md)
 - [P2.2 offline visualization technical review](p2.2.md)
+- [Pedestrian dynamics mathematical specification](models/pedestrian-dynamics.md)
+- [P2.3a pedestrian trip generation technical review](p2.3a.md)
 - [Implementation roadmap](roadmap.md)
