@@ -17,7 +17,8 @@ dependencies for planning.
 | P2.1b | Physical lifecycles, scripted traversal and buffer execution | Accepted and committed |
 | P2.1c | Physical artifact recording and diagnostic monitoring | Accepted and committed |
 | P2.2 | Offline facility animation and physical execution visualization | Accepted and committed |
-| P2.3a | Schedule-driven finite-population pedestrian trip generation | Submitted for researcher review |
+| P2.3a | Schedule-driven finite-population pedestrian trip generation | Accepted and committed |
+| P2.3b | Pedestrian PDMP execution and environmental characterization | Accepted and committed |
 | Unassigned | DTMC primitives and arrival-mark composition | Planned |
 | P1.4 | Integrated infrastructure verification, profiling, and performance benchmarking after the relevant components are complete | Planned |
 

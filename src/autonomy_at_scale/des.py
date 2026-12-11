@@ -47,6 +47,8 @@ class EventKind(IntEnum):
     BUFFER_REQUEST = 6
     BUFFER_COMPLETION = 7
     BUFFER_RETRY = 8
+    PEDESTRIAN_BEHAVIOR = 9
+    PEDESTRIAN_CANDIDATE = 10
 
 
 class Precedence(IntEnum):
@@ -1028,8 +1030,7 @@ class DESEngine:
                 if entity.current_trajectory is not None:
                     self._retire_trajectory(identity, entity.current_trajectory, self._horizon)
             self._routes.clear()
-            if self._recorder is not None:
-                self._recorder.finalize(self._current_time)
+            self._finalize_artifacts()
             self._finalized = True
             return None
         except BaseException:
@@ -1040,6 +1041,10 @@ class DESEngine:
             if self._failed and self._recorder is not None:
                 with suppress(Exception):
                     self._recorder.abort()
+
+    def _finalize_artifacts(self) -> None:
+        if self._recorder is not None:
+            self._recorder.finalize(self._current_time)
 
     def run(self) -> None:
         """Process eligible events to normal inclusive-horizon termination."""

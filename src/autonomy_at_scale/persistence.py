@@ -80,6 +80,31 @@ PASSAGE_VIOLATION_SCHEMA = pa.schema(
     ]
 )
 
+WORKFORCE_SCHEMA = pa.schema(
+    [
+        pa.field("time", pa.float64(), nullable=False),
+        pa.field("observation", pa.string(), nullable=False),
+        pa.field("trip_id", pa.int64(), nullable=True),
+        pa.field("pedestrian_id", pa.int64(), nullable=True),
+        pa.field("origin", pa.string(), nullable=True),
+        pa.field("destination", pa.string(), nullable=True),
+        pa.field("active", pa.int64(), nullable=False),
+        *(
+            pa.field(name, pa.int64(), nullable=False)
+            for name in (
+                "receiving",
+                "A",
+                "B",
+                "C",
+                "D",
+                "dispatch",
+                "break_room",
+                "staff_entrance",
+            )
+        ),
+    ]
+)
+
 type Scalar = bool | int | float | str | None
 type JSONValue = None | bool | int | float | str | list[JSONValue] | dict[str, JSONValue]
 
@@ -391,6 +416,7 @@ class RunRecorder:
             "buffer_events": BUFFER_EVENT_SCHEMA,
             "contact_episodes": CONTACT_EPISODE_SCHEMA,
             "passage_violations": PASSAGE_VIOLATION_SCHEMA,
+            "workforce": WORKFORCE_SCHEMA,
         }
         requested = set(enabled_tables)
         if requested - schemas.keys():
@@ -404,7 +430,7 @@ class RunRecorder:
                     "buffer_events": BUFFER_EVENT_SCHEMA_VERSION,
                     **{
                         name: 1
-                        for name in ("contact_episodes", "passage_violations")
+                        for name in ("contact_episodes", "passage_violations", "workforce")
                         if name in requested
                     },
                 },
@@ -518,6 +544,12 @@ class RunRecorder:
     def record_passage_violation(self, record: Mapping[str, Scalar]) -> None:
         self._require_open()
         writer = self._writers.get("passage_violations")
+        if writer is not None:
+            writer.append(record)
+
+    def record_workforce(self, record: Mapping[str, Scalar]) -> None:
+        self._require_open()
+        writer = self._writers.get("workforce")
         if writer is not None:
             writer.append(record)
 

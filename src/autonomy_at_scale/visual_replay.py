@@ -25,6 +25,7 @@ from autonomy_at_scale.persistence import (
     PASSAGE_VIOLATION_SCHEMA,
     TRAJECTORY_SCHEMA,
     TRAJECTORY_SCHEMA_VERSION,
+    WORKFORCE_SCHEMA,
 )
 
 type Entity = tuple[int, int]
@@ -275,6 +276,7 @@ def load_run(directory: Path) -> tuple[Replay, dict[str, Any]]:
             "buffer_events": (BUFFER_EVENT_SCHEMA_VERSION, BUFFER_EVENT_SCHEMA),
             "contact_episodes": (1, CONTACT_EPISODE_SCHEMA),
             "passage_violations": (1, PASSAGE_VIOLATION_SCHEMA),
+            "workforce": (1, WORKFORCE_SCHEMA),
         }
         if enabled - schemas.keys():
             raise ValueError("unknown enabled artifact table")
@@ -311,7 +313,8 @@ def load_run(directory: Path) -> tuple[Replay, dict[str, Any]]:
                 raise ValueError(f"incompatible schema for {name}")
             if table.num_rows != marker["row_counts"].get(name):
                 raise ValueError(f"completion row count mismatch for {name}")
-            tables[name] = table.to_pylist()
+            if name != "workforce":
+                tables[name] = table.to_pylist()
         off = metadata.get("configuration", {}).get("diagnostic_mode") == "off"
         return Replay(
             start,

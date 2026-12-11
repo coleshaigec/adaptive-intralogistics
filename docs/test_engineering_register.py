@@ -46,7 +46,34 @@ def test_p2_3a_t17_model_documentation() -> None:
         assert required in model
     assert "(models/pedestrian-dynamics.md)" in (docs / "README.md").read_text()
     register = (docs / "engineering-register.md").read_text()
-    assert re.findall(r"^\| (ENG-\d+) \|", register, re.M) == [f"ENG-{i:03}" for i in range(1, 22)]
+    assert re.findall(r"^\| (ENG-\d+) \|", register, re.M)[:21] == [f"ENG-{i:03}" for i in range(1, 22)]
     assert re.search(r"ENG-012.*finite workforce", register)
     assert re.search(r"ENG-013.*Resolved.*T07", register)
-    assert re.search(r"ENG-017.*Open", register)
+    assert re.search(r"ENG-017.*(Open|Resolved in P2.3b)", register)
+
+
+
+def test_p2_3b_t01_preserve_register_and_model() -> None:
+    test_p2_3a_t17_model_documentation()
+    docs = Path(__file__).resolve().parent
+    text = (docs / "engineering-register.md").read_text()
+    ids = re.findall(r"^\| (ENG-\d+) \|", text, re.M)
+    assert ids == [f"ENG-{i:03}" for i in range(1, 24)]
+    assert "917 of 19,195" in text and "straggler recovery" in text
+    assert "walking speeds, pauses and crossing exposure" in text
+    assert "preserve approved thinning" in text.lower()
+
+
+def test_p2_3b_t22_complete_pdmp_model() -> None:
+    test_p2_3a_t17_model_documentation()
+    model = (Path(__file__).resolve().parent / "models" / "pedestrian-dynamics.md").read_text()
+    for item in (
+        "X_p(t)", "0.08166666666666667", "0.7^4/15", "0.075", "8/9", "1/9",
+        r"\operatorname{Exp}(q_{\rm resume})", r"10^{-9}", "absolute behavioral deadline",
+        "behavioral token", "trajectory generation", "precedence 10", "precedence 20",
+        "pedestrian.walking_speed", "pedestrian.walking_behavior", "pedestrian.pause_duration",
+        "censored", "workforce table v1", "recorded realized interval", "endpoint disk",
+        "touching intervals", "specialized labor assignments", "empirical validation",
+        "crossing unavailability",
+    ):
+        assert item in model
