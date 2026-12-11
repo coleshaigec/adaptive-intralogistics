@@ -4,7 +4,7 @@ import argparse
 import csv
 import json
 from collections.abc import Iterable, Sequence
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
@@ -19,7 +19,17 @@ from shapely.geometry import GeometryCollection, MultiPolygon, Polygon, mapping
 from shapely.geometry.base import BaseGeometry
 from shapely.geometry.polygon import orient
 
-from autonomy_at_scale.facility import WEST_TERMINALS, Edge, EmbeddedGraph, Facility, build_facility
+from autonomy_at_scale.facility import (
+    WEST_TERMINALS,
+    Destination,
+    Dock,
+    Edge,
+    EmbeddedGraph,
+    Facility,
+    HoldingBuffer,
+    PhysicalParameters,
+    build_facility,
+)
 from autonomy_at_scale.facility_diagnostics import (
     ODDiagnostics,
     diagnose_od,
@@ -71,7 +81,30 @@ def _polygon(
             )
 
 
-def _base(facility: Facility, title: str) -> tuple[Figure, Axes]:
+@dataclass(frozen=True, slots=True)
+class OverviewRegion:
+    identifier: str
+    region: BaseGeometry
+
+
+@dataclass(frozen=True, slots=True)
+class OverviewGeometry:
+    """Subset of the static specification used by the shared overview."""
+
+    physical: PhysicalParameters
+    workspace: BaseGeometry
+    robot_space: BaseGeometry
+    bypass_space: BaseGeometry
+    pedestrian_space: BaseGeometry
+    crossings: tuple[OverviewRegion, ...]
+    passage: OverviewRegion
+    destinations: tuple[Destination, ...]
+    buffers: tuple[HoldingBuffer, ...]
+    docks: tuple[Dock, ...]
+    robot: EmbeddedGraph
+
+
+def _base(facility: Facility | OverviewGeometry, title: str) -> tuple[Figure, Axes]:
     figure = Figure(figsize=(8.1, 11.8))
     figure.subplots_adjust(left=0.12, right=0.96, top=0.94, bottom=0.15)
     FigureCanvasAgg(figure)

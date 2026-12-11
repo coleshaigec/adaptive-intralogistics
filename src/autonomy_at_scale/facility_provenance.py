@@ -59,5 +59,10 @@ def facility_export(facility: Facility) -> bytes:
     ).encode("utf-8")
 
 
+def facility_export_fingerprint(export: bytes) -> str:
+    """Compute the fingerprint of the exact versioned facility export bytes."""
+    return sha256(export).hexdigest()
+
+
 def facility_fingerprint(facility: Facility) -> str:
-    return sha256(facility_export(facility)).hexdigest()
+    return facility_export_fingerprint(facility_export(facility))

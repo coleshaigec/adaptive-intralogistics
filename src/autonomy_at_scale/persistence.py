@@ -7,7 +7,6 @@ import os
 import platform
 from collections.abc import Collection, Mapping
 from contextlib import ExitStack, suppress
-from hashlib import sha256
 from math import isfinite
 from numbers import Integral, Real
 from pathlib import Path
@@ -373,11 +372,12 @@ class RunRecorder:
             from autonomy_at_scale.facility_provenance import (
                 FACILITY_FINGERPRINT_VERSION,
                 facility_export,
+                facility_export_fingerprint,
             )
 
             export = facility_export(facility)
             provenance = {
-                "facility_fingerprint": sha256(export).hexdigest(),
+                "facility_fingerprint": facility_export_fingerprint(export),
                 "facility_fingerprint_version": FACILITY_FINGERPRINT_VERSION,
             }
             buffer_ids = frozenset(buffer.identifier for buffer in facility.buffers)

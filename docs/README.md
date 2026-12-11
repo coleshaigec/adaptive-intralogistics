@@ -16,4 +16,5 @@ consequences. Keep verification records here with the platform, commands, result
 - [P2.1b physical execution technical review](p2.1b.md)
 - [P2.1c physical execution recording technical review](p2.1c.md)
 - [P2.1c milestone progress](p2.1c-progress.md)
+- [P2.2 offline visualization technical review](p2.2.md)
 - [Implementation roadmap](roadmap.md)

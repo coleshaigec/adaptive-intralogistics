@@ -15,7 +15,8 @@ dependencies for planning.
 | P1.5 | Incremental Parquet persistence and visualization data contract | Accepted and committed |
 | P2.1a | Authoritative DES clock, scripted events and physical entity state | Accepted and committed |
 | P2.1b | Physical lifecycles, scripted traversal and buffer execution | Accepted and committed |
-| P2.1c | Physical artifact recording and diagnostic monitoring | Submitted for researcher review |
+| P2.1c | Physical artifact recording and diagnostic monitoring | Accepted and committed |
+| P2.2 | Offline facility animation and physical execution visualization | Submitted for researcher review |
 | Unassigned | DTMC primitives and arrival-mark composition | Planned |
 | P1.4 | Integrated infrastructure verification, profiling, and performance benchmarking after the relevant components are complete | Planned |
 
