@@ -12,6 +12,7 @@ from time import perf_counter
 from typing import TYPE_CHECKING
 
 from autonomy_at_scale.centralized import CentralEngine, Centralized, Configuration
+from autonomy_at_scale.decentralized import Decentralized
 from autonomy_at_scale.facility import build_facility
 from autonomy_at_scale.information import ErlangLatency
 from autonomy_at_scale.parking import Parking, initial_parking
@@ -53,7 +54,11 @@ class Workday(CentralEngine):
             self.next_release()
 
 
-def run(output: Path, archive: Path, *, horizon: float, seed: int) -> dict:
+def run(
+    output: Path, archive: Path, *, horizon: float, seed: int, architecture: str = "centralized"
+) -> dict:
+    if architecture not in ("centralized", "decentralized"):
+        raise ValueError("unknown coordination architecture")
     facility = build_facility()
     catalogue = RouteCatalogue.load(archive, facility)
     config = Configuration()
@@ -77,6 +82,7 @@ def run(output: Path, archive: Path, *, horizon: float, seed: int) -> dict:
     assert all(source in docks and target in docks for source, target in flows)
     configuration = {
         "seed": seed,
+        "architecture": architecture,
         "horizon": horizon,
         "fleet": list(initial),
         "parking_fixture_entry_exit": asdict(parking_service),
@@ -97,7 +103,7 @@ def run(output: Path, archive: Path, *, horizon: float, seed: int) -> dict:
     }
     recorder = RunRecorder(
         output,
-        run_id=f"central-{seed}-{horizon:g}",
+        run_id=f"{architecture}-{seed}-{horizon:g}",
         root_seed=seed,
         facility_id="accepted",
         configuration=configuration,
@@ -146,7 +152,8 @@ def run(output: Path, archive: Path, *, horizon: float, seed: int) -> dict:
         ),
         distances=catalogue,
     )
-    controller = Centralized(
+    controller_type = Decentralized if architecture == "decentralized" else Centralized
+    controller = controller_type(
         engine,
         fleet,
         model,
@@ -220,6 +227,19 @@ def run(output: Path, archive: Path, *, horizon: float, seed: int) -> dict:
         "peak_rss_platform_units": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
         "artifact_bytes": sum(p.stat().st_size for p in output.iterdir() if p.is_file()),
     }
+    if isinstance(controller, Decentralized):
+        result["agents"] = {
+            robot: {
+                **dict(agent.stats),
+                "coalesced": agent.clock.coalesced,
+                "deferrals": agent.clock.deferrals,
+                "requests": dict(agent.clock.requests),
+                "cached_intentions": len(agent.last_intention),
+            }
+            for robot, agent in controller.agents.items()
+        }
+        result["coalesced"] = sum(agent.clock.coalesced for agent in controller.agents.values())
+        result["deferrals"] = sum(agent.clock.deferrals for agent in controller.agents.values())
     (output / "central-summary.json").write_text(
         json.dumps(result, indent=2, sort_keys=True) + "\n"
     )
@@ -232,10 +252,20 @@ def main() -> None:
     parser.add_argument("catalogue", type=Path)
     parser.add_argument("--horizon", type=float, default=28800)
     parser.add_argument("--seed", type=int, default=570)
+    parser.add_argument(
+        "--architecture", choices=("centralized", "decentralized"), default="centralized"
+    )
     args = parser.parse_args()
     print(
         json.dumps(
-            run(args.output, args.catalogue, horizon=args.horizon, seed=args.seed), sort_keys=True
+            run(
+                args.output,
+                args.catalogue,
+                horizon=args.horizon,
+                seed=args.seed,
+                architecture=args.architecture,
+            ),
+            sort_keys=True,
         )
     )
 

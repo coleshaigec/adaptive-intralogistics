@@ -151,11 +151,14 @@ def optimize(
     economics: Economics,
     horizon: float = 120,
     incumbent_gates: tuple[Gate, ...] = (),
+    *,
+    robot: int | None = None,
+    maximum_yield: float = 10,
 ) -> Search:
     start = perf_counter()
     try:
         prepared = ForecastPreparation(inputs, facility, rules)
-        plans = substitutions(inputs.plan, catalogue)
+        plans = substitutions(inputs.plan, catalogue, robot=robot)
     except (KeyError, ValueError) as error:
         incumbent = Candidate(
             inputs.plan, Forecast(Status.INVALID, detail=str(error)), incumbent=True
@@ -193,6 +196,14 @@ def optimize(
         inputs, inputs.plan, economics, facility, rules, horizon=horizon, prepared=prepared
     )
     gates = smith_gates(inputs, facility, economics, prepared, horizon, nominal)
+    if robot is not None:
+        dates = {key: (start, end) for key, start, end in nominal.schedule}
+        gates = tuple(
+            gate
+            for gate in gates
+            if gate.follower == robot
+            and dates[gate.clearance_task][1] <= inputs.now + maximum_yield
+        )[:1]
     if gates and gates != candidates[0].gates:
         value = forecast(
             inputs,

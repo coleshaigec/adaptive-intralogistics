@@ -36,9 +36,13 @@ class ConflictIndex:
         return tuple(result)
 
 
-def substitutions(incumbent: JointPlan, catalogue: RouteCatalogue) -> tuple[JointPlan, ...]:
+def substitutions(
+    incumbent: JointPlan, catalogue: RouteCatalogue, *, robot: int | None = None
+) -> tuple[JointPlan, ...]:
     results = [incumbent]
     for motion in incumbent.motions:
+        if robot is not None and motion.robot != robot:
+            continue
         for route in catalogue.candidates(motion.origin.vertex, motion.route.nodes[-1]):
             if route.identifier != motion.route.identifier:
                 results.append(incumbent.substitute(motion.robot, route))

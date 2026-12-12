@@ -197,15 +197,7 @@ class Centralized:
         self.robot_streams = tuple((f"robot:{r}", "pose") for r in self.robots)
         self.info = InformationTransport(
             engine,
-            (
-                *(
-                    Channel(source, "central", stream, MessageKind.STATE, latency)
-                    for source, stream in self.robot_streams
-                ),
-                Channel("ERP", "central", "operation", MessageKind.TRANSACTION, IdealLatency()),
-                Channel("physical", "central", "completion", MessageKind.TRANSACTION, latency),
-                Channel("physical", "central", "blockage", MessageKind.TRANSACTION, latency),
-            ),
+            self._channels(latency),
             seed=communication_seed,
         )
         self.port = fleet.planner_port("central")
@@ -249,8 +241,49 @@ class Centralized:
         self._deliberate: dict[int, float] = {}
         self._hold_wakes: set[float] = set()
         engine.coordination = self
-        self._schedule(engine.current_time, Action("periodic"))
-        self._schedule(engine.current_time, Action("routine"))
+        self._start_schedule()
+
+    def _channels(self, latency: ErlangLatency | IdealLatency) -> tuple[Channel, ...]:
+        return (
+            *(
+                Channel(source, "central", stream, MessageKind.STATE, latency)
+                for source, stream in self.robot_streams
+            ),
+            Channel("ERP", "central", "operation", MessageKind.TRANSACTION, IdealLatency()),
+            Channel("physical", "central", "completion", MessageKind.TRANSACTION, latency),
+            Channel("physical", "central", "blockage", MessageKind.TRANSACTION, latency),
+        )
+
+    def _start_schedule(self) -> None:
+        self._schedule(self.engine.current_time, Action("periodic"))
+        self._schedule(self.engine.current_time, Action("routine"))
+
+    def _publish_fact(self, source: str, stream: str, payload: dict) -> None:
+        self.info.publish(
+            source,
+            "central",
+            stream,
+            {key: value for key, value in payload.items() if key != "robot"},
+        )
+
+    def _route_exhausted(self, robot: int) -> None:
+        self.request("route_exhaustion")
+
+    def _delivered(self, payload: Message) -> None:
+        if payload.kind is MessageKind.TRANSACTION:
+            self._receive()
+        elif (
+            payload.source.startswith("robot:")
+            and isinstance(payload.payload, Mapping)
+            and self.port.capture().latest(payload.source, payload.stream).message is payload
+        ):
+            eligibility = tuple(
+                payload.payload.get(key)
+                for key in ("assignment", "loaded", "transport_stage", "lifecycle")
+            )
+            if self._eligibility.get(payload.source) != eligibility:
+                self._eligibility[payload.source] = eligibility
+                self.review()
 
     def _schedule(self, time: float, action: Action) -> None:
         if time < self.engine.horizon:
@@ -304,11 +337,16 @@ class Centralized:
                 total += now - stop
                 stop = None
             if name != crossing:
-                self.info.publish(
+                self._publish_fact(
                     "physical",
-                    "central",
                     "completion",
-                    {"reason": "crossing", "crossing": name, "phase": phase, "wait": total},
+                    {
+                        "reason": "crossing",
+                        "crossing": name,
+                        "phase": phase,
+                        "wait": total,
+                        "robot": robot,
+                    },
                 )
                 self._crossing_state.pop(robot)
             else:
@@ -346,9 +384,8 @@ class Centralized:
     def _job_notice(self, identifier: int, source: str, reason: str) -> None:
         reports = self.production.planning_reports(identifier)
         if reason != "deadline":
-            self.info.publish(
+            self._publish_fact(
                 source,
-                "central",
                 "operation" if source == "ERP" else "completion",
                 {
                     "job": identifier,
@@ -357,9 +394,8 @@ class Centralized:
                 },
             )
         elif reports:
-            self.info.publish(
+            self._publish_fact(
                 "ERP",
-                "central",
                 "operation",
                 {"job": identifier, "deadline": reports[0].deadline, "reason": reason},
             )
@@ -447,6 +483,9 @@ class Centralized:
                     replace(job, stage="assigned" if job.request == request else "unassigned"),
                     observed,
                 )
+        self._activate_assignment(robot)
+
+    def _activate_assignment(self, robot: int) -> None:
         self._holds.pop(robot, None)
         self._applied.pop(robot, None)
         self._commands.pop(robot, None)
@@ -654,7 +693,7 @@ class Centralized:
             self._issue(robot, assigned.identifier, route)
             if command and self._nominal_missing.get(robot) != assigned.identifier:
                 self._nominal_missing[robot] = assigned.identifier
-                self.request("route_exhaustion")
+                self._route_exhausted(robot)
             return
         if command is None:
             return
@@ -674,13 +713,18 @@ class Centralized:
             self._holds[robot] = holds
         else:
             self._holds.pop(robot, None)
-        if any(hold.gate.follower_edge == edge for hold in holds):
+        if self._voluntary_hold(robot, command, edge) or any(
+            hold.gate.follower_edge == edge for hold in holds
+        ):
             self._deliberate.setdefault(robot, now)
         else:
             began = self._deliberate.pop(robot, None)
             if began is not None:
                 self.stats["deliberate_wait_ns"] += round((now - began) * 1e9)
             self.fleet.submit(robot, Movement(edge))
+
+    def _voluntary_hold(self, robot: int, command: RouteCommand, edge: str) -> bool:
+        return False
 
     def _optimize(self) -> None:
         start = perf_counter()
@@ -867,25 +911,7 @@ class Centralized:
                 self._report(robot)
             self.parking.retry_clear_exits()
         if isinstance(payload, Message) and event.kind == EventKind.INFORMATION_MESSAGE:
-            if payload.kind is MessageKind.TRANSACTION:
-                self._receive()
-            elif (
-                payload.source.startswith("robot:")
-                and isinstance(payload.payload, Mapping)
-                and self.port.capture().latest(payload.source, payload.stream).message is payload
-            ):
-                eligibility = tuple(
-                    payload.payload.get(key)
-                    for key in (
-                        "assignment",
-                        "loaded",
-                        "transport_stage",
-                        "lifecycle",
-                    )
-                )
-                if self._eligibility.get(payload.source) != eligibility:
-                    self._eligibility[payload.source] = eligibility
-                    self.review()
+            self._delivered(payload)
         elif isinstance(payload, _ControlEvent) and event.kind == EventKind.ROBOT_CONTROL:
             if self.parking is not None and payload.kind == "finish":
                 self.parking.retry_clear_exits()

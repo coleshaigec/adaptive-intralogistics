@@ -25,11 +25,12 @@ dependencies for planning.
 | P3.1b | Nominal predictive pedestrian control, immediate clearance and planner interfaces | Submitted for researcher review. See [technical review](p3.1b.md). |
 | P3.2 | Offline route catalogue, allocation and deterministic economic forecast | Submitted for researcher review with [coverage limitations](p3.2.md) |
 | P3.2b | Planning integration, protected forecast constraints and bounded conflict reuse | Submitted together with P3.2a for [researcher review](p3.2b.md) |
-| P3.3 | Centralized hierarchical economic MPC | Implementation and partial acceptance evidence submitted for [researcher review](p3.3.md) |
-| P3.3b | Dock access, common parking and two-leg forecast | Partial implementation and [evidence](p3.3b.md) submitted for researcher review |
+| P3.3 | Centralized hierarchical economic MPC | Accepted and committed. [Historical review](p3.3.md) |
+| P3.3b | Dock access, common parking and two-leg forecast | Accepted and committed. [Historical evidence](p3.3b.md) |
+| P3.4 | Asynchronous decentralized hierarchical economic MPC | [Developmental implementation and partial evidence](p3.4.md) submitted for researcher review |
 | Unassigned | DTMC primitives and arrival-mark composition | Planned |
 | P1.4 | Integrated infrastructure verification, profiling, and performance benchmarking after the relevant components are complete | Planned |
 
 Facility and production models, planning architectures, information and communication protocols,
-safety and execution mechanisms, adaptive coordination, and comparative experiments require
+safety and execution mechanisms and comparative experiments require
 researcher-approved specifications before implementation.
