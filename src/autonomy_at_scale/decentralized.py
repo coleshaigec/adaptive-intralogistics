@@ -197,10 +197,15 @@ class Decentralized(Centralized):
                 and self.conflicts.compare(command.edges, edges)  # type: ignore[arg-type]
             ):
                 self._request(robot, "conflicting_intention")
-            if local.hold and not self._hold_live(robot, local.hold):
-                local.hold = None
-                self._drive(robot)
-                self._report(robot)
+        if (
+            local.hold
+            and payload.source == f"robot:{local.hold.gate.predecessor}"
+            and not self._hold_live(robot, local.hold)
+        ):
+            local.hold = None
+            self.stats["yield_release_on_report"] += 1
+            self._drive(robot)
+            self._report(robot)
 
     def _local_input(self, robot: int):
         recipient = f"robot:{robot}"
@@ -422,6 +427,7 @@ class Decentralized(Centralized):
         local.stats["represented_remote"] += sum(m.robot != robot for m in inputs.plan.motions)
         local.stats["represented_jobs"] += len(inputs.jobs)
         self.stats["projection_ns"] += round((perf_counter() - start) * 1e9)
+        incumbent_hold = local.hold
         result = optimize(
             inputs,
             self.catalogue,
@@ -429,6 +435,9 @@ class Decentralized(Centralized):
             self.rules,
             self.production.economics,
             self.config.horizon,
+            (incumbent_hold.gate,)
+            if incumbent_hold and self._hold_live(robot, incumbent_hold)
+            else (),
             robot=robot,
             maximum_yield=self.maximum_yield,
         )
@@ -472,6 +481,8 @@ class Decentralized(Centralized):
                         local.used_holds.add(gate.follower_edge)
                         self.stats["smith_plans_selected"] += 1
                         self._schedule(hold.expires, Action("yield", robot))
+                        self.fleet.cancel_pending(robot)
+                        self._drive(robot)
                         self._report(robot)
                         break
         self.last_result = ((robot, replacement.route.identifier),)
@@ -516,6 +527,7 @@ class Decentralized(Centralized):
                 hold = self.agents[robot].hold
                 if hold and hold.expires <= now:
                     self.agents[robot].hold = None
+                    self.stats["yield_expired"] += 1
                     self._drive(robot)
                     self._report(robot)
             case _:

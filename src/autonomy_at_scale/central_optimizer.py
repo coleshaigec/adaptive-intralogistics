@@ -166,6 +166,36 @@ def optimize(
         return Search(incumbent, (incumbent,), True, perf_counter() - start)
     prep = perf_counter() - start
     middle = perf_counter()
+    nominal = forecast(
+        inputs, inputs.plan, economics, facility, rules, horizon=horizon, prepared=prepared
+    )
+    gates = smith_gates(inputs, facility, economics, prepared, horizon, nominal)
+    dates = {key: (start, end) for key, start, end in nominal.schedule}
+    if robot is not None:
+        gates = tuple(
+            gate
+            for gate in gates
+            if gate.follower == robot
+            and dates[gate.clearance_task][1] <= inputs.now + maximum_yield
+        )[:1]
+    neutral_order: tuple[tuple[str, str], ...] = ()
+    if robot is not None and gates and not incumbent_gates:
+        gate = gates[0]
+        _, pairs = prepared.conflicts(inputs.plan)
+        for left, right in pairs:
+            if (left.clearance, right.entry) == (gate.clearance_task, gate.entry_task):
+                lead, follow = left, right
+            elif (right.clearance, left.entry) == (gate.clearance_task, gate.entry_task):
+                lead, follow = right, left
+            else:
+                continue
+            first, second = sorted(
+                (lead, follow), key=lambda span: (dates[span.entry][0], span.robot)
+            )
+            neutral_order = ((first.clearance, second.entry),)
+            if first is lead:
+                gates = ()
+            break
     candidates = []
     for i, plan in enumerate(plans):
         retained = incumbent_gates
@@ -180,6 +210,9 @@ def optimize(
             retained = tuple(
                 gate for gate in retained if (gate.clearance_task, gate.entry_task) in conflicts
             )
+        order = tuple((gate.clearance_task, gate.entry_task) for gate in retained)
+        if i == 0 and not order:
+            order = neutral_order
         value = forecast(
             inputs,
             plan,
@@ -189,21 +222,9 @@ def optimize(
             horizon=horizon,
             prepared=prepared,
             continue_blockage=True,
-            span_order=tuple((gate.clearance_task, gate.entry_task) for gate in retained),
+            span_order=order,
         )
         candidates.append(Candidate(plan, value, retained, incumbent=i == 0))
-    nominal = forecast(
-        inputs, inputs.plan, economics, facility, rules, horizon=horizon, prepared=prepared
-    )
-    gates = smith_gates(inputs, facility, economics, prepared, horizon, nominal)
-    if robot is not None:
-        dates = {key: (start, end) for key, start, end in nominal.schedule}
-        gates = tuple(
-            gate
-            for gate in gates
-            if gate.follower == robot
-            and dates[gate.clearance_task][1] <= inputs.now + maximum_yield
-        )[:1]
     if gates and gates != candidates[0].gates:
         value = forecast(
             inputs,

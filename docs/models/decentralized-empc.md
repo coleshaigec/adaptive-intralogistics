@@ -137,17 +137,35 @@ nonlinear economics, not an unconditional ranking. A selected gate can
 be installed only for an applicable own command and a received
 predecessor intention.
 
+For the selected contest, the comparison uses a neutral incumbent
+whose nominal order sorts the two span-entry times and breaks a tie by
+robot identity, as the common arbiter would for contemporaneous
+requests. The successor task is constrained by the predecessor's
+predicted clearance. If that order already equals the Smith order,
+the candidate is omitted. Unrelated conflict continuations retain
+the common treatment. This avoids pricing the neutral two-robot
+contention as if both robots waited until the horizon. The added
+constraint is forecast-only, and applies to the incumbent, not the
+authoritative arbiter or route-substitution neighborhood.
+
 An installed hold is tied to own command generation and remote
 intention generation, and expires no later than decision time plus
 10 s. A new intent that supersedes the predecessor invalidates it.
-A delivered report showing the predecessor entering the named edge
-also permits release. Clearance and admission remain physical, so
+Every accepted predecessor report checks the hold, even when the
+intention generation is unchanged. A delivered report showing the
+predecessor entering the named edge also permits release. At
+installation the robot cancels its own revocable pending request,
+rechecks its local drive command and preserves any active physical
+commitment. An already applicable own hold is included in the
+incumbent forecast when the same span conflict is represented. Clearance and admission remain physical, so
 releasing the voluntary hold does not authorize movement. Each own
 assignment/edge can install at most one such hold, suppressing renewal
 on message arrival alone. This bound is conservative for routes that
 revisit an edge. Predicted timing never writes a physical reservation.
-The workday did not generate a voluntary candidate; its live
-selection and expiry path still lacks controlled acceptance evidence.
+The nominal workday did not generate a voluntary candidate. A controlled
+contention fixture verifies exact economic adoption and rejection,
+deliberate waiting, release on communicated occupancy, expiration
+and supersession. See the [verification review](../p3.4-v.md).
 
 ## Asynchronous clocks
 

@@ -28,6 +28,7 @@ dependencies for planning.
 | P3.3 | Centralized hierarchical economic MPC | Accepted and committed. [Historical review](p3.3.md) |
 | P3.3b | Dock access, common parking and two-leg forecast | Accepted and committed. [Historical evidence](p3.3b.md) |
 | P3.4 | Asynchronous decentralized hierarchical economic MPC | [Developmental implementation and partial evidence](p3.4.md) submitted for researcher review |
+| P3.4-V | Targeted decentralized verification and defect correction | Submitted for [researcher review](p3.4-v.md) |
 | Unassigned | DTMC primitives and arrival-mark composition | Planned |
 | P1.4 | Integrated infrastructure verification, profiling, and performance benchmarking after the relevant components are complete | Planned |
 
