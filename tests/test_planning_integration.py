@@ -561,6 +561,7 @@ def test_t20_live_loaded_reservation_and_rng_isolation(actual, monkeypatch):
     from dataclasses import fields
 
     from autonomy_at_scale import production
+    from autonomy_at_scale.central_optimizer import optimize
     from autonomy_at_scale.pedestrian_execution import PedestrianEngine
     from autonomy_at_scale.pedestrian_trips import PedestrianTrips, Workforce
     from autonomy_at_scale.planning_integration import ForecastPreparation
@@ -646,6 +647,9 @@ def test_t20_live_loaded_reservation_and_rng_isolation(actual, monkeypatch):
         forecast(inputs, option, CURVE, facility, rules, prepared=prepared) for option in candidates
     )
     assert all(result.status is Status.OK for result in results)
+    search = optimize(inputs, catalogue, facility, rules, CURVE)
+    assert len(search.candidates) >= 2
+    assert all(candidate.value.objective is not None for candidate in search.candidates)
     assert before == snapshot()
     print("T20 loaded", model._loaded, "candidate objectives", [r.objective for r in results])
 

@@ -278,6 +278,9 @@ class Forecast:
     positions: tuple[tuple[int, float, float, bool], ...] = ()
     occupied: tuple[tuple[int, tuple[str, ...], float, float], ...] = ()
 
+    continuation: tuple[int, ...] = ()
+    restarts: tuple[int, ...] = ()
+
     @property
     def objective(self) -> float | None:
         return self.holding + self.lateness + self.motion if self.status is Status.OK else None
@@ -376,6 +379,8 @@ class Motion:
     speed: float
     earliest: float
     handling: float = 0
+    loaded_route: Route | None = None
+    dropoff: float = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -444,32 +449,40 @@ def route_tasks(
             Task(prefix, origin.prefix_seconds, now, now, origin.prefix_distance, motion.robot)
         )
         durations[prefix] = origin.prefix_seconds
-        encounter_delays = {
-            event.start_distance: nonnegative(delays.get(event.resource, 0))
-            for event in motion.route.encounters
-            if event.resource.startswith("pedestrian:")
-        }
         elapsed = origin.prefix_seconds
-        for i, edge in enumerate(motion.route.edges):
-            left, right = motion.route.cumulative[i : i + 2]
-            distance = right - left
-            # Traverse the full route; the terminal tail has no new predicted delays.
-            duration = distance / motion.speed
-            if elapsed < horizon:
-                duration += encounter_delays.get(left, 0)
-            key = f"{motion.robot}:{edge}"
-            tasks.append(
-                Task(key, duration, motion.earliest, distance=distance, robot=motion.robot)
-            )
-            constraints.append(Constraint(previous, key, durations[previous]))
-            durations[key] = duration
+        legs = [(motion.route, "", motion.handling)]
+        if motion.loaded_route is not None:
+            if motion.loaded_route.nodes[0] != motion.route.nodes[-1]:
+                raise ValueError("loaded route must begin at pickup")
+            legs.append((motion.loaded_route, "loaded:", motion.dropoff))
+        for route, phase, handling in legs:
+            encounter_delays = {
+                event.start_distance: nonnegative(delays.get(event.resource, 0))
+                for event in route.encounters
+                if event.resource.startswith("pedestrian:")
+            }
+            for i, edge in enumerate(route.edges):
+                left, right = route.cumulative[i : i + 2]
+                distance = right - left
+                duration = distance / motion.speed
+                if elapsed < horizon:
+                    duration += encounter_delays.get(left, 0)
+                key = f"{motion.robot}:{phase}{edge}"
+                tasks.append(
+                    Task(key, duration, motion.earliest, distance=distance, robot=motion.robot)
+                )
+                constraints.append(Constraint(previous, key, durations[previous]))
+                durations[key] = duration
+                elapsed += duration
+                previous = key
+            stage = "pickup" if not phase and motion.loaded_route is not None else "terminal"
+            terminal = f"{motion.robot}:{stage}"
+            duration = nonnegative(handling)
+            tasks.append(Task(terminal, duration, motion.earliest, robot=motion.robot))
+            constraints.append(Constraint(previous, terminal, durations[previous]))
+            durations[terminal] = duration
+            previous = terminal
             elapsed += duration
-            previous = key
-        terminal = f"{motion.robot}:terminal"
-        tasks.append(
-            Task(terminal, nonnegative(motion.handling), motion.earliest, robot=motion.robot)
-        )
-        constraints.append(Constraint(previous, terminal, durations[previous]))
     for before, after in order:
         if before not in durations or after not in durations:
             raise ValueError("order refers to missing encounter")

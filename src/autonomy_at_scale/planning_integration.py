@@ -111,6 +111,8 @@ class Input:
     unavailable: tuple[str, ...]
     estimates: tuple[str, ...]
     buffer_members: tuple[tuple[str, int], ...] = ()
+    # Optional detached nominal clearance predictions, never live release times.
+    following_release: tuple[tuple[int, float], ...] = ()
 
 
 def _report(cls, payload):
@@ -244,6 +246,7 @@ def compose(
     *,
     delays: Mapping[str, float],
     horizon: float = 120,
+    two_leg: bool = False,
 ) -> Input:
     """Assemble snapshots; delayed positions are held as estimates, never advanced as truth."""
     if not isfinite(horizon) or horizon <= 0:
@@ -268,6 +271,13 @@ def compose(
                     raise ValueError("unresolved buffer occupancy")
                 buffer_members[row.buffer_id] = buffer_members.get(row.buffer_id, 0) + 1
                 if row.lifecycle in ("parked", "exiting"):
+                    if two_leg and row.lifecycle == "parked":
+                        portal = next(
+                            b.exit for b in facility.buffers if b.identifier == row.buffer_id
+                        )
+                        observed_robots.append(
+                            Robot(row.robot, Origin(portal), row.assignment is None, row.assignment)
+                        )
                     continue
             if time > now:
                 raise ValueError("future robot report")
@@ -343,8 +353,26 @@ def compose(
             handling = 0.0
             if job is not None and job.stage in ("assigned", "loaded"):
                 handling = job.dropoff_mean if row.loaded else job.pickup_mean
+            loaded_route = None
+            if two_leg and job is not None and job.stage == "assigned" and not row.loaded:
+                loaded_route = (
+                    catalogue.route(route.nodes[-1], job.dropoff)
+                    if job.dropoff is not None
+                    else None
+                )
+                if loaded_route is None:
+                    raise ValueError("unreachable loaded continuation")
             motions.append(
-                Motion(row.robot, origin, route, facility.physical.robot_speed, now, handling)
+                Motion(
+                    row.robot,
+                    origin,
+                    route,
+                    facility.physical.robot_speed,
+                    now,
+                    handling,
+                    loaded_route,
+                    job.dropoff_mean if loaded_route is not None and job else 0,
+                )
             )
             if row.occupied_edges or prefix:
                 spans.append(
@@ -407,7 +435,9 @@ def compose(
             ):
                 # Link deadheading to pickup; subsequent nominal transport excludes empty travel.
                 key = f"{assigned.identifier}:terminal"
-                if row.dropoff is not None:
+                if two_leg:
+                    tail = row.downstream
+                elif row.dropoff is not None:
                     tail = (
                         catalogue.distance(row.pickup, row.dropoff) / facility.physical.robot_speed
                         + row.dropoff_mean
@@ -470,6 +500,8 @@ def _route_spans(
     continuations: Mapping[str, tuple[str, ...]],
     narrow: frozenset[str],
     exits: frozenset[str],
+    *,
+    phase: str = "",
 ) -> tuple[Span, ...]:
     spans = []
     edges = motion.route.edges
@@ -485,7 +517,12 @@ def _route_spans(
             expected = edges[i : i + 2]
         expected = expected or (edge,)
         spans.append(
-            Span(motion.robot, expected, f"{motion.robot}:{edge}", f"{motion.robot}:{expected[-1]}")
+            Span(
+                motion.robot,
+                expected,
+                f"{motion.robot}:{phase}{edge}",
+                f"{motion.robot}:{phase}{expected[-1]}",
+            )
         )
         i += len(expected)
     return tuple(spans)
@@ -534,17 +571,43 @@ class ForecastPreparation:
     def _spans(self, motion: Motion) -> tuple[Span, ...]:
         route = _route_spans(motion, self._continuations, self._narrow, self._exits)
         dock = motion.route.nodes[-1]
-        if dock in self._docks and motion.handling > 0:
+        loaded = motion.loaded_route
+        if loaded is not None:
+            suffix = _route_spans(
+                replace(motion, route=loaded),
+                self._continuations,
+                self._narrow,
+                self._exits,
+                phase="loaded:",
+            )
+            pickup = f"{motion.robot}:pickup"
+            clearance = suffix[0].clearance if suffix else pickup
+            route = self._dock_span(motion, route, dock, pickup, clearance)
+            suffix = self._dock_span(
+                motion,
+                suffix,
+                loaded.nodes[-1],
+                f"{motion.robot}:terminal",
+                f"{motion.robot}:terminal",
+            )
+            return (*self._prefixes[motion.robot], *route, *suffix)
+        if motion.handling > 0:
             terminal = f"{motion.robot}:terminal"
-            if route:
-                last = route[-1]
-                route = (
-                    *route[:-1],
-                    replace(last, edges=(*last.edges, f"dock:{dock}"), clearance=terminal),
-                )
-            else:
-                route = (Span(motion.robot, (f"dock:{dock}",), terminal, terminal),)
+            route = self._dock_span(motion, route, dock, terminal, terminal)
         return (*self._prefixes[motion.robot], *route)
+
+    def _dock_span(
+        self, motion: Motion, route: tuple[Span, ...], dock: str, entry: str, clearance: str
+    ) -> tuple[Span, ...]:
+        if dock not in self._docks:
+            return route
+        if route:
+            last = route[-1]
+            return (
+                *route[:-1],
+                replace(last, edges=(*last.edges, f"dock:{dock}"), clearance=clearance),
+            )
+        return (Span(motion.robot, (f"dock:{dock}",), entry, clearance),)
 
     def _compare(
         self,
@@ -590,14 +653,18 @@ def forecast(
     horizon: float = 120,
     access_order: tuple[tuple[int, int], ...] = (),
     prepared: ForecastPreparation | None = None,
+    span_order: tuple[tuple[str, str], ...] = (),
+    continue_blockage: bool = False,
 ) -> Forecast:
     if inputs.unavailable:
         return Forecast(Status.UNAVAILABLE, detail="; ".join(inputs.unavailable))
     capacities = {buffer.identifier: buffer.capacity for buffer in facility.buffers}
     if any(count > capacities.get(name, 0) for name, count in inputs.buffer_members):
         return Forecast(Status.INVALID, detail="observed buffer occupancy exceeds capacity")
-    immutable = {m.robot: (m.origin, m.route.nodes[-1]) for m in inputs.plan.motions}
-    if immutable != {m.robot: (m.origin, m.route.nodes[-1]) for m in plan.motions}:
+    immutable = {
+        m.robot: (m.origin, m.route.nodes[-1], m.loaded_route) for m in inputs.plan.motions
+    }
+    if immutable != {m.robot: (m.origin, m.route.nodes[-1], m.loaded_route) for m in plan.motions}:
         return Forecast(Status.INVALID, detail="changed protected prefix or destination")
     if any(a == b or (b, a) in access_order for a, b in access_order):
         return Forecast(Status.INVALID, detail="contradictory proposed access order")
@@ -614,26 +681,30 @@ def forecast(
         tasks, constraints = route_tasks(plan, inputs.now, horizon, delays=inputs.delays)
     except (KeyError, ValueError) as error:
         return Forecast(Status.INVALID, detail=str(error))
-    if any(blocked for _, _, _, blocked in projected):
-        return Forecast(
-            Status.BLOCKED, detail="longitudinal no-resumption bound", positions=projected
-        )
+    stopped = {robot: stop for robot, _, stop, blocked in projected if blocked}
     durations = {task.key: task.duration for task in tasks}
-    additional = []
+    constraints = tuple(constraints)
     orders = frozenset(access_order)
+    specific = frozenset(span_order)
+    permitted = {
+        order
+        for left, right in pairs
+        for order in ((left.clearance, right.entry), (right.clearance, left.entry))
+    }
+    if specific - permitted:
+        return Forecast(Status.INVALID, detail="order is not an applicable span conflict")
+    additional = []
     for left, right in pairs:
-        if (
+        if not right.active and (
             left.active
-            and not right.active
             or (left.robot, right.robot) in orders
-            and not right.active
+            or (left.clearance, right.entry) in specific
         ):
             additional.append(Constraint(left.clearance, right.entry, durations[left.clearance]))
-        elif (
+        if not left.active and (
             right.active
-            and not left.active
             or (right.robot, left.robot) in orders
-            and not left.active
+            or (right.clearance, left.entry) in specific
         ):
             additional.append(Constraint(right.clearance, left.entry, durations[right.clearance]))
     result = evaluate(
@@ -641,20 +712,98 @@ def forecast(
     )
     if result.status is not Status.OK:
         return replace(result, positions=projected)
+    if stopped and not continue_blockage:
+        return Forecast(
+            Status.BLOCKED, detail="longitudinal no-resumption bound", positions=projected
+        )
+    continuation = set()
+    restarts = set()
+    if stopped:
+        positions = {position.robot: position for position in inputs.positions}
+        shifts = {}
+        estimated_releases = dict(inputs.following_release)
+        for robot, stop in stopped.items():
+            follower = positions[robot]
+            leaders = [
+                item
+                for item in inputs.positions
+                if item.edge == follower.edge and item.along > follower.along
+            ]
+            leader = min(leaders, key=lambda item: item.along)
+            lead_motion = next((m for m in plan.motions if m.robot == leader.robot), None)
+            # A positive observed motion can supply finite clearance only when its
+            # reported prefix reaches a downstream routing state and does not itself block.
+            arrival = durations.get(f"{leader.robot}:prefix", horizon)
+            estimate = estimated_releases.get(leader.robot, float("inf")) - inputs.now
+            if leader.robot not in stopped and stop <= estimate < horizon:
+                restart = estimate
+                restarts.add(robot)
+            elif (
+                lead_motion is not None
+                and leader.speed > 0
+                and leader.robot not in stopped
+                and leader.stop_after < horizon
+                and arrival <= horizon
+                and lead_motion.origin.prefix_distance <= leader.speed * leader.stop_after + 1e-9
+            ):
+                restart = max(stop, arrival)
+                restarts.add(robot)
+            else:
+                restart = horizon
+                continuation.add(robot)
+            shifts[f"{robot}:prefix"] = max(0.0, restart - stop)
+        tasks = tuple(
+            replace(task, duration=task.duration + shifts.get(task.key, 0.0)) for task in tasks
+        )
+        constraints = tuple(
+            replace(edge, lag=edge.lag + shifts.get(edge.before, 0.0))
+            for edge in (*constraints, *additional)
+        )
+        additional = []
+        result = evaluate(inputs.now, economics, (*tasks, *inputs.fixed), constraints, inputs.jobs)
+        if result.status is not Status.OK:
+            return replace(result, positions=projected)
     dates = {key: (start, end) for key, start, end in result.schedule}
     occupied = tuple(
         (span.robot, span.edges, dates[span.entry][0], dates[span.clearance][1]) for span in spans
     )
+    affected = set()
     for left, right in pairs:
         start = max(dates[left.entry][0], dates[right.entry][0])
         end = min(dates[left.clearance][1], dates[right.clearance][1], inputs.now + horizon)
         if start < end:
-            return Forecast(
-                Status.BLOCKED,
-                result.schedule,
-                operations=result.operations,
-                detail="unordered protected overlap",
-                positions=projected,
-                occupied=occupied,
-            )
-    return replace(result, positions=projected, occupied=occupied)
+            if not continue_blockage or left.active and right.active:
+                return Forecast(
+                    Status.BLOCKED,
+                    result.schedule,
+                    operations=result.operations,
+                    detail="unordered protected overlap",
+                    positions=projected,
+                    occupied=occupied,
+                )
+            affected.update(span.entry for span in (left, right) if not span.active)
+            continuation.update(span.robot for span in (left, right) if not span.active)
+    if affected:
+        tasks = tuple(
+            replace(task, earliest=max(task.earliest, inputs.now + horizon))
+            if task.key in affected
+            else task
+            for task in tasks
+        )
+        result = evaluate(
+            inputs.now, economics, (*tasks, *inputs.fixed), (*constraints, *additional), inputs.jobs
+        )
+        if result.status is not Status.OK:
+            return replace(result, positions=projected)
+        dates = {key: (start, end) for key, start, end in result.schedule}
+        occupied = tuple(
+            (span.robot, span.edges, dates[span.entry][0], dates[span.clearance][1])
+            for span in spans
+        )
+    return replace(
+        result,
+        positions=projected,
+        occupied=occupied,
+        continuation=tuple(sorted(continuation)),
+        restarts=tuple(sorted(restarts)),
+    )

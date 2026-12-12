@@ -61,3 +61,85 @@ The calendar stores bounded current predictions and commitment identities plus o
 ## Future decision problem
 
 Assignment actions have unique ownership and stop being reversible when pickup starts. Tentative route revision affects only future proposals. An admitted physical action may be stopped by the common safety kernel, and a denied action may wait while other DES processes continue. Useful future decision epochs include observed assignment or completion notifications, movement clearance, a blockage notification and subsequent resource availability. These restrictions apply to all coordination architectures. The future SMDP and policy-visible notification semantics are open. Perfect sensing, exact physical bounds, instantaneous stopping, current sweep granularity and lack of arbitrary external physical interference are modeling assumptions. Neither universal liveness, recursive feasibility, unconditional pedestrian collision avoidance nor industrial safety follows from the fixtures.
+
+## Dock egress and common parking execution in P3.3b
+
+The common fleet indexes every dock vertex's directly outgoing
+centreline segments. For an incoming request the index retains only
+docks for which the final position of the relevant edge could lie
+within protective distance of a departure segment. At admission the
+fleet uses the final point of the actual protected span, including any
+accepted continuation. A robot counts as an occupant if its
+contemporaneous physical position equals the dock vertex within the
+existing $10^{-9}\,\mathrm{m}$ tolerance or its active commitment
+terminates at that vertex. The rule uses the first applicable departure
+edge in the occupant's current route. When there is no applicable
+route, it considers every directly outgoing dock segment.
+
+Let $q$ denote the proposed stopping point, $E_b$ the chosen set of
+departure centrelines and $\epsilon_s$ the common protective margin.
+Reject the approach if
+
+$$\min_{\ell\in E_b}\operatorname{dist}(q,\ell) < 2r+\epsilon_s.$$
+
+This compares centre geometry using the two robot radii once. The
+route from a dock is exempt from guarding that same dock's egress.
+Ordinary safety and swept-motion checks remain in force. Dock deferrals
+return the occupant as a blocker even if the exclusive-owner ledger is
+empty. Existing dependency notifications cause retries at actual
+commitment clearance. The first request remains registered at its
+current upstream position. Compatible approaches and ordinary shared
+segments acquire no new exclusive ownership.
+
+This local rule prevents the observed incoming east-side stop while
+Receiving dock 2 remains occupied. It does not create new waiting bays,
+relocate a robot that is already stopped, or guarantee that the
+upstream routing checkpoint admits deliberate waiting. In particular,
+many actual junction/checkpoint vertices have the deliberate-wait flag
+disabled. This implementation can defer a request at such a checkpoint
+and still lacks general legal upstream placement. Two approach robots
+may obstruct each other elsewhere. No new recovery rule is applied.
+
+### Park, activate, serve and vacate
+
+The shared `Parking` mechanism uses the existing logical DES service
+and membership state. Start from the sorted buffer list and allocate
+one slot per buffer per layer in that order. Compute the entire
+placement before registration. Insufficient capacity raises a
+configuration error. Registration consumes a logical slot at time zero
+and creates no physical body, service delay or motion expenditure.
+
+Let $U_b$ be the DES count of parked, exiting and entering robots and
+$A_b$ the number of provisional approach claims. A new claim requires
+$U_b+A_b<C_b$; the selected pair is the lexicographic minimum of
+$(D(v,b_{\mathrm{in}}),b)$ over reachable buffers satisfying this
+constraint, where $v$ is the current legally revisable vertex.
+Claims are authoritative within the common parking mechanism and
+remain reserved while travelling. On entry admission the DES replaces
+the approach claim with its own entry slot. Entry starts at the
+recorded entrance vertex, retains a stationary footprint during
+handling, and removes that footprint on completion. An assigned
+parked robot requests exit and retains its logical slot until physical
+emergence at the recorded exit vertex. Exit congestion defers
+emergence under the existing portal checks. A detected, cleared portal
+can request the strictly later representable retry required by the DES.
+
+Accepted production assignments supersede parking intent where the
+current lifecycle permits. An executing commitment stays protected.
+An already queued entry request is allowed to reach DES admission
+before subsequent activation. A full parking pool leaves the robot
+in its current physical state. No new capacity or travel charge is
+created. The standard executed-distance integrator prices parking
+motion at the same $\eta$; a retirement-side diagnostic counts its
+distance separately.
+
+No approved numerical buffer-service parameters were found in the
+facility model. The integration fixture explicitly supplies shape 2
+and rate $2\,\mathrm{s}^{-1}$ for both entry and exit. Samples use the
+named independent parking stream keyed by robot, action kind and
+per-action draw ordinal. These numbers are not nominal scientific
+calibration. The centralized bridge invokes the shared mechanism after
+its normal observed allocation opportunity and on actual buffer or
+commitment events. A parked robot's observed buffer exit is the
+allocation distance anchor; it is not a physical observation of a
+robot at that portal.

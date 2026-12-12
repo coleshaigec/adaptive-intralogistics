@@ -33,3 +33,5 @@ consequences. Keep verification records here with the platform, commands, result
 - [Common planning and deterministic forecast model](models/planning-forecast.md)
 - [P3.2 technical review](p3.2.md)
 - [P3.2b planning integration and performance review](p3.2b.md)
+- [Centralized hierarchical economic MPC model](models/centralized-empc.md)
+- [P3.3 technical review](p3.3.md)

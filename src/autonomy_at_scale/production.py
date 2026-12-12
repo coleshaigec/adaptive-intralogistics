@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
 
 class DistanceLookup(Protocol):
-    def distance(self, source: str, destination: str) -> float: ...
+    def distance(self, source: str, destination: str, /) -> float: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -305,12 +305,19 @@ class Production:
             return self.pickup.residual(elapsed) + travel + self.dropoff.mean + future
         return self.nominal.uninterrupted(self.distance(step.origin, step.destination)) + future
 
-    def planning_reports(self):
+    def planning_reports(self, job_id: int | None = None):
         """ERP snapshot without assigned robot identities or sampled service end times."""
         from autonomy_at_scale.planning_integration import JobReport
 
         result = []
-        for active in self._jobs.values():
+        jobs = (
+            self._jobs.values()
+            if job_id is None
+            else (self._jobs[job_id],)
+            if job_id in self._jobs
+            else ()
+        )
+        for active in jobs:
             request = active.request
             step = active.job.route[active.step]
             tail = self.baseline(active.job.route[active.step + 1 :])
@@ -419,6 +426,20 @@ class Production:
         request.robot = robot
         self._assigned[robot] = request.value
         self._record(active, "assigned")
+
+    def switch_assignment(self, robot: int, old: int, new: int) -> None:
+        """Atomically substitute an unpicked request while retaining physical motion."""
+        self.engine._require_active()
+        old_active, old_request = self._request(old, TransportStage.ASSIGNED)
+        new_active, new_request = self._request(new, TransportStage.UNASSIGNED)
+        if old_request.robot != robot or self._assigned.get(robot) != old_request.value:
+            raise ValueError("stale pre-pickup switch")
+        self.engine._external_trajectory((ROBOT, robot))
+        self._record(old_active, "assignment_cancelled")
+        old_request.robot, old_request.stage = None, TransportStage.UNASSIGNED
+        new_request.robot, new_request.stage = robot, TransportStage.ASSIGNED
+        self._assigned[robot] = new_request.value
+        self._record(new_active, "assigned")
 
     def _request(self, request_id: int, stage: TransportStage) -> tuple[_Active, _Request]:
         active = self._requests.get(request_id)

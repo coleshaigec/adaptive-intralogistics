@@ -1235,6 +1235,8 @@ class DESEngine:
             )
         if self._production is not None:
             self._production._retire_motion(identity, segment, actual_end)
+        if self._fleet is not None and identity[0] == ROBOT:
+            self._fleet._retire_parking_motion(identity[1], segment, actual_end)
         if self._recorder is not None:
             self._recorder.record_trajectory(identity[1], identity[0], segment, actual_end)
         self._retirements += 1

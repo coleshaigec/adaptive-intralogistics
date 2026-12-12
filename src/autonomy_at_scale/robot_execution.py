@@ -100,6 +100,7 @@ class Sensed:
 class Movement:
     edge: str
     distance: float | None = None
+    parking: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -301,6 +302,27 @@ class Fleet:
         else:
             self.crossings, self.narrow = frozenset(crossing_edges), frozenset(narrow_edges)
             self.continuations: dict[str, tuple[str, ...]] = {}
+        self._dock_egress: dict[str, dict[str, LineString]] = {}
+        if facility is not None:
+            for dock in facility.docks:
+                self._dock_egress[dock.vertex] = {
+                    edge.identifier: LineString(self._points(edge))
+                    for edge in graph.edges
+                    if edge.source == dock.vertex
+                }
+        separation = 2 * control.radius + control.margin
+        self._dock_approaches = {
+            edge.identifier: tuple(
+                dock
+                for dock, departures in self._dock_egress.items()
+                if dock != edge.source
+                and any(
+                    path.distance(Point(self._points(edge)[1])) < separation
+                    for path in departures.values()
+                )
+            )
+            for edge in graph.edges
+        }
         if (self.crossings | self.narrow) - self.edges.keys():
             raise ValueError("unknown protected edge")
         self.routes: dict[int, tuple[str, ...]] = {}
@@ -315,6 +337,8 @@ class Fleet:
         self._batch = False
         self._last_attempt: dict[int, float] = {}
         self._pending: dict[int, tuple[float, int]] = {}
+        self.parking_distance = 0.0
+        self._parking_generation: dict[int, int] = {}
         self._next = 0
         self._discard_budget = 0
         self._cycle: frozenset[int] = frozenset()
@@ -607,6 +631,34 @@ class Fleet:
             assigned = req._assigned.get(robot)
             if assigned is not None and req.inspect(assigned.job_id).stage in ("pickup", "dropoff"):
                 return Admission("handling")
+        # Protect the departure of a robot already at the service location,
+        # including one whose incoming protected commitment has yet to clear.
+        # The existing trajectory remains authoritative throughout the hold.
+        end = movement.edge
+        continuation = self._clearance_route(robot, movement) if protected else ()
+        if continuation:
+            end = continuation[-1]
+        for dock in self._dock_approaches[end]:
+            at_dock = self.graph.vertices[dock].position
+            departure = self._dock_egress[dock]
+            for other in self.routes:
+                if other == robot:
+                    continue
+                segment = self.engine._entities[ROBOT, other].current_trajectory
+                if segment is None:
+                    continue
+                commit = self.commitments.get(other)
+                incoming = (
+                    commit is not None
+                    and self.edges[(commit.continuation or (self.edge_at[other],))[-1]].destination
+                    == dock
+                )
+                if not incoming and dist(position_at(segment, now), at_dock) > POSITION_TOLERANCE:
+                    continue
+                selected = next((departure[e] for e in self.routes[other] if e in departure), None)
+                paths = (selected,) if selected is not None else departure.values()
+                if any(path.distance(Point(line.coords[-1])) < separation for path in paths):
+                    return Admission("dock_egress", (other,))
         blockers = set()
         if movement.edge in self.narrow and "narrow" in self._owners:
             owner = self._owners["narrow"]
@@ -796,8 +848,16 @@ class Fleet:
         self._internal = True
         try:
             self.engine._install((ROBOT, robot), segment, schedule_completion=False)
+            active = self.commitments.get(robot)
+            if active is not None and active.movement.parking and segment.velocity != (0, 0):
+                self._parking_generation[robot] = segment.generation
         finally:
             self._internal = False
+
+    def _retire_parking_motion(self, robot: int, segment: TrajectorySegment, end: float) -> None:
+        if self._parking_generation.get(robot) == segment.generation:
+            self.parking_distance += hypot(*segment.velocity) * (end - segment.t0)
+            del self._parking_generation[robot]
 
     def _stop(self, robot: int, state: Commitment, kind: int) -> None:
         state.stopped = True

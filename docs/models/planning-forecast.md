@@ -378,3 +378,42 @@ Measurements, explicit forecast examples and limitations appear in
 [P3.2b review](../p3.2b.md). Capacity reporting, controlled fixture order,
 information cadence, indefinite blockage and no-resumption approximations
 do not provide a general liveness or optimality guarantee.
+
+## Detailed loaded continuation in P3.3b
+
+The centralized projection enables `two_leg` for currently observed
+pre-pickup assignments. A detached motion references two immutable
+routes, with the loaded route looked up from the observed pickup to the
+observed drop-off. The candidate family substitutes the current route
+only and retains its nominal loaded route. A later planning epoch can
+vary the loaded route once it becomes the current route.
+
+The common scheduler compiles the sequence
+
+$$ P\to(U_1,\ldots,U_k)\to S_{\mathrm{pick}}\to(L_1,\ldots,L_m)\to S_{\mathrm{drop}}. $$
+
+For sequential tasks $i,j$, it imposes $T_j\ge T_i+\tau_i$.
+Travel uses $\tau_i=\ell_i/v$ plus a historical pedestrian delay at an
+applicable encounter whose nominal start is inside $H$. Pickup and
+drop-off durations are the available means. The two legs use separate
+task keys, so a directed edge shared by the two legs contributes
+twice as executed future travel should. Both legs compile the same
+geometric intersection, crossing and narrow-passage spans. Dock
+capacity-one spans cover approach plus handling and, for pickup, the
+first downstream departure span. Predicted conflicts are assessed
+within the detailed horizon; continuation retains the full scheduled
+distance, plus any remaining production work, beyond that horizon.
+Only the final drop-off task anchors the parent completion, followed by
+the nominal downstream production estimate. The old nominal loaded
+distance and time terms are removed on this path.
+
+This is an approximate deterministic forecast. Existing longitudinal
+prediction uses currently reported shared-edge occupants; it does not
+infer every future merge on the loaded leg. The forecast does not
+schedule logical buffer transitions. Main detailed forecasts resume
+when an external pose is delivered; an observed parked robot can be
+considered for allocation from its nominal exit portal. Dock approach
+constraints approximate physical waiting and clearance and do not
+forecast the common admission rule's exact upstream stopping state.
+Smith execution support does not turn a future, phase-qualified loaded
+span into a binding current approach hold.
